@@ -1,0 +1,225 @@
+/* Lowburn site. One accent (gas-flame blue); the cost bars are the only loud thing. */
+
+@property --t {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+:root {
+  color-scheme: light;
+  --paper: #f5f7fb;
+  --ink: #14204a;
+  --ink-2: #4e5876;
+  --rule: #d7dde9;
+  --flame: #2f5bea;
+  --flame-deep: #2347c4;
+  /* Cost components, validated as a set on --paper (CVD, contrast). */
+  --c-input: #2f5bea;
+  --c-reply: #0e9aae;
+  --c-think: #7c4deb;
+
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --text: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --measure: 66ch;
+  --wrap: 72rem;
+  --gutter: clamp(1.25rem, 4vw, 2.5rem);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.125rem/1.6 var(--text);
+}
+
+img, svg { display: block; max-width: 100%; }
+
+a { color: var(--flame-deep); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+
+:focus-visible { outline: 3px solid var(--flame); outline-offset: 3px; border-radius: 2px; }
+
+.skip {
+  position: absolute; left: var(--gutter); top: -4rem;
+  background: var(--ink); color: #fff; padding: 0.5rem 0.9rem; border-radius: 4px; z-index: 10;
+}
+.skip:focus { top: 0.75rem; }
+
+.wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
+
+/* Header */
+
+.site-head .wrap {
+  display: flex; align-items: center; justify-content: space-between; gap: 1.5rem;
+  padding-top: 1.25rem; padding-bottom: 1.25rem; flex-wrap: wrap;
+}
+.mark {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  font: 700 1.5rem/1 var(--display); color: var(--ink); text-decoration: none; letter-spacing: -0.01em;
+}
+.mark svg { width: 1.1rem; height: 1.5rem; }
+.site-nav { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; font-size: 1rem; }
+.site-nav a { color: var(--ink-2); text-decoration: none; }
+.site-nav a:hover { color: var(--ink); text-decoration: underline; }
+.site-nav a[aria-current="page"] { color: var(--ink); }
+
+/* Buttons */
+
+.button {
+  display: inline-block; padding: 0.8rem 1.3rem; border-radius: 6px;
+  background: var(--flame); color: #fff; text-decoration: none;
+  font: 600 1.0625rem/1.2 var(--text);
+}
+.button:hover { background: var(--flame-deep); text-decoration: none; }
+.site-nav .button { color: #fff; padding: 0.55rem 1rem; font-size: 1rem; }
+.site-nav .button:hover { color: #fff; text-decoration: none; }
+
+/* Type */
+
+h1, h2 { font-family: var(--display); font-weight: 600; letter-spacing: -0.015em; margin: 0; }
+h1 { font-size: clamp(2.9rem, 8vw, 5.75rem); line-height: 0.96; max-width: 14ch; }
+h2 { font-size: clamp(2rem, 4.2vw, 2.75rem); line-height: 1.05; max-width: 22ch; }
+h3 { font: 600 1.25rem/1.3 var(--text); margin: 0; }
+p { margin: 0; }
+.lede { font-size: clamp(1.1875rem, 2vw, 1.375rem); line-height: 1.5; color: var(--ink-2); max-width: 54ch; }
+.prose > * + * { margin-top: 1em; }
+.prose { max-width: var(--measure); }
+.muted { color: var(--ink-2); }
+.small { font-size: 0.9375rem; line-height: 1.5; }
+
+/* Sections */
+
+main > section { padding: clamp(3.5rem, 8vw, 6.5rem) 0 0; }
+.section-intro { margin-top: 1rem; max-width: var(--measure); color: var(--ink-2); }
+
+/* Hero */
+
+.hero { padding-top: clamp(2rem, 5vw, 3.75rem); }
+.hero .lede { margin-top: 1.5rem; }
+.actions { display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; margin-top: 2rem; }
+
+/* Cost bars: a stacked bar per configuration, cost per completed task. */
+
+.costs { margin: clamp(2.5rem, 5vw, 3.5rem) 0 0; padding: 0; }
+.costs figcaption { max-width: var(--measure); }
+.costs-rows { margin-top: 1.1rem; display: grid; gap: 0.9rem; }
+.cost-row { display: grid; grid-template-columns: 11rem 1fr; align-items: center; gap: 1rem; }
+.cost-row .name { font-size: 1rem; line-height: 1.3; color: var(--ink); }
+.plot { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.bar {
+  --label-room: 5.25rem;
+  display: flex; gap: 2px; height: 24px;
+  flex: 0 0 calc(var(--t) * (100% - var(--label-room)));
+}
+.bar > span { flex: var(--share) 1 0; min-width: 2px; height: 100%; }
+.bar > span:last-child { border-radius: 0 4px 4px 0; }
+.bar .input { background: var(--c-input); }
+.bar .reply { background: var(--c-reply); }
+.bar .think { background: var(--c-think); }
+.bar > span:focus-visible { outline-offset: 2px; }
+.value { font: 600 1.0625rem/1 var(--text); white-space: nowrap; }
+
+.legend { display: flex; gap: 1.5rem; flex-wrap: wrap; margin: 1.25rem 0 0 12rem; padding: 0; list-style: none; font-size: 0.9375rem; color: var(--ink-2); }
+.legend li { display: inline-flex; align-items: center; gap: 0.45rem; }
+.legend li::before { content: ""; width: 0.8rem; height: 0.8rem; border-radius: 2px; background: var(--swatch); }
+.source { margin: 1rem 0 0 12rem; max-width: 60ch; }
+
+/* The one moment of motion: the after bar shrinks from the before bar's length. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero .shrink .bar { animation: shrink 1.4s cubic-bezier(0.2, 0.7, 0.1, 1) 0.5s both; }
+  .hero .shrink .value { animation: settle 0.4s ease-out 1.8s both; }
+  /* With scripts on, wait until the bars are on screen. Without them, it plays on load. */
+  .js .hero .shrink:not(.play) .bar, .js .hero .shrink:not(.play) .value { animation-play-state: paused; }
+}
+@keyframes shrink { from { --t: 1; } }
+@keyframes settle { from { opacity: 0; } }
+
+.tip {
+  position: absolute; z-index: 20; pointer-events: none; max-width: 18rem;
+  background: var(--ink); color: #fff; padding: 0.45rem 0.65rem; border-radius: 4px;
+  font-size: 0.875rem; line-height: 1.35;
+}
+
+/* Leaks: term beside its explanation on wide screens. */
+
+.leaks { margin: 2.5rem 0 0; display: grid; grid-template-columns: minmax(14rem, 20rem) 1fr; column-gap: 3rem; }
+.leaks dt { font-weight: 600; padding: 1.25rem 0 0; border-top: 1px solid var(--rule); }
+.leaks dd { margin: 0; padding: 1.25rem 0 1.25rem; border-top: 1px solid var(--rule); color: var(--ink-2); max-width: 60ch; }
+
+/* Engagement steps: a real sequence, so numbered. */
+
+.steps { list-style: none; margin: 2.5rem 0 0; padding: 0; counter-reset: step; display: grid; gap: 2.25rem; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 3.5rem 1fr; column-gap: 1.25rem; max-width: 52rem; }
+.steps li::before {
+  content: counter(step); grid-row: span 3;
+  font: 600 2.75rem/1 var(--display); color: var(--flame);
+}
+.steps .price { font-weight: 600; margin-top: 0.15rem; }
+.steps p:last-child { margin-top: 0.5rem; color: var(--ink-2); max-width: 60ch; }
+.guarantee { margin-top: 2.5rem; padding-left: 1.25rem; border-left: 3px solid var(--flame); max-width: 58ch; font-size: 1.1875rem; }
+
+/* Principles and data handling */
+
+.plain-list { list-style: none; margin: 2rem 0 0; padding: 0; display: grid; gap: 1.1rem; max-width: var(--measure); }
+.plain-list strong { font-weight: 600; }
+.plain-list li { color: var(--ink-2); }
+.plain-list li strong { color: var(--ink); }
+
+/* FAQ */
+
+.faq { margin-top: 2rem; max-width: 52rem; }
+.faq details { border-top: 1px solid var(--rule); }
+.faq details:last-child { border-bottom: 1px solid var(--rule); }
+.faq summary { cursor: pointer; padding: 1.1rem 0; font-weight: 600; list-style-position: outside; }
+.faq details p { padding: 0 0 1.25rem; color: var(--ink-2); max-width: 62ch; }
+
+/* Contact */
+
+.contact { padding-bottom: clamp(4rem, 9vw, 7rem); }
+.contact h2 { font-size: clamp(2.5rem, 6vw, 4rem); max-width: 16ch; }
+.contact .prose { margin-top: 1.25rem; }
+.contact .actions { margin-top: 1.75rem; }
+
+/* Case study */
+
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin: 2.75rem 0 0; max-width: 56rem; }
+.facts div { border-top: 1px solid var(--rule); padding-top: 1rem; }
+.facts dt { color: var(--ink-2); font-size: 0.9375rem; }
+.facts dd { margin: 0.35rem 0 0; font: 600 clamp(1.5rem, 3vw, 2rem)/1.15 var(--display); }
+
+.table-wrap { overflow-x: auto; margin-top: 2rem; }
+table { border-collapse: collapse; font-size: 1rem; min-width: 40rem; }
+caption { text-align: left; color: var(--ink-2); font-size: 0.9375rem; padding-bottom: 0.75rem; }
+th, td { padding: 0.6rem 1rem 0.6rem 0; border-bottom: 1px solid var(--rule); text-align: right; font-variant-numeric: tabular-nums; vertical-align: top; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-weight: 600; font-size: 0.9375rem; color: var(--ink-2); }
+
+.changes { margin: 2rem 0 0; padding-left: 1.4rem; max-width: var(--measure); display: grid; gap: 1rem; }
+.changes li { padding-left: 0.3rem; }
+.changes li::marker { font-weight: 600; color: var(--flame); }
+
+/* Footer */
+
+.site-foot { border-top: 1px solid var(--rule); padding: 1.75rem 0 2.5rem; font-size: 0.9375rem; color: var(--ink-2); }
+.site-foot .wrap { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.site-foot nav { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+.site-foot a { color: var(--ink-2); }
+
+/* Narrow screens */
+
+@media (max-width: 46rem) {
+  .cost-row { grid-template-columns: 1fr; gap: 0.4rem; }
+  .legend, .source { margin-left: 0; }
+  .leaks { grid-template-columns: 1fr; }
+  .leaks dd { border-top: 0; padding-top: 0.35rem; }
+  .facts { grid-template-columns: 1fr; gap: 1.25rem; }
+  .site-nav { gap: 1.1rem; }
+  .site-head .wrap { row-gap: 0.6rem; padding-bottom: 0.5rem; }
+  /* The hero's own button sits right below, so the header keeps just the links. */
+  .site-nav .button { display: none; }
+}

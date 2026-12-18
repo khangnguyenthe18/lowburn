@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Case study: a support agent 33% cheaper per resolved ticket | Lowburn</title>
+  <meta name="description" content="A measured before-and-after on a customer-support agent: three fixes that leave the model alone cut cost per completed task by 33%, with all 120 test tickets still resolved correctly.">
+  <meta property="og:title" content="A support agent 33% cheaper per resolved ticket">
+  <meta property="og:description" content="Same model, same 20 tickets run twice, every answer graded by code. What worked, what did not, and why.">
+  <meta property="og:type" content="article">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-head">
+    <div class="wrap">
+      <a class="mark" href="index.html" aria-label="Lowburn home">
+        <svg viewBox="0 0 22 30" aria-hidden="true"><path d="M11 1S3 10 3 18.5a8 8 0 0 0 16 0C19 10 11 1 11 1Z" fill="#2f5bea"/><path d="M11 13s-3.5 3.6-3.5 6.4a3.5 3.5 0 0 0 7 0C14.5 16.6 11 13 11 13Z" fill="#a9bdff"/></svg>
+        Lowburn
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="case-study.html" aria-current="page">Case study</a>
+        <a href="index.html#engagement">How it works</a>
+        <a href="index.html#faq">FAQ</a>
+        <a class="button" href="index.html#contact">Request a snapshot</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <h1>A support agent, 33% cheaper per resolved ticket</h1>
+        <p class="lede">A before-and-after measurement on a customer-support agent: the same model and the same 20 tickets, each run twice, every answer graded by code. Three fixes that leave the model alone cut the cost per completed task by a third, and accuracy did not move.</p>
+        <dl class="facts">
+          <div><dt>Cost per completed ticket</dt><dd>$0.0218 to $0.0145</dd></div>
+          <div><dt>Tickets resolved correctly</dt><dd>120 of 120</dd></div>
+          <div><dt>Saving, 95% interval</dt><dd>27% to 38%</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section aria-labelledby="agent-title">
+      <div class="wrap">
+        <h2 id="agent-title">The agent and the test</h2>
+        <div class="prose section-intro">
+          <p>The agent answers customer emails for an outdoor-gear store. For each email it looks up the customer and the order with four tools, applies a written returns and refunds policy, and submits one resolution: which order, what action (refund, replacement, cancellation, denial and so on) and how much to refund.</p>
+          <p>The test set is 20 tickets, each with exactly one correct resolution under the policy: inside and outside the return window, final-sale items, restocking fees, lost and damaged parcels, warranty claims, price adjustments. A script checks the order, the action and the refund amount, so no model grades another model. The store, customers and orders are synthetic.</p>
+          <p>It ran on Google's Gemini 4 Hydrogen through the Gemini API, in December 2026. Each configuration ran every ticket twice: 120 tasks and 316 API calls in all.</p>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="changes-title">
+      <div class="wrap">
+        <h2 id="changes-title">What changed</h2>
+        <p class="section-intro">The baseline has three habits common in production code. The free fixes undo them and change nothing else: same model, same reasoning level, same tools, same policy.</p>
+        <ol class="changes">
+          <li><strong>A stable prompt.</strong> The baseline started its instructions with the current time to the second, a common way to tell a model the date. The fix moves the date, at day precision, below the instructions, so every request begins with identical text that a provider can cache.</li>
+          <li><strong>Lean tool results.</strong> The baseline's tools returned the whole internal record, pretty-printed: payment details, warehouse codes, carrier scans, audit logs. The fix returns only the fields a support decision uses. A test checks that both versions carry the same facts.</li>
+          <li><strong>A reply length.</strong> The baseline asked for a warm, thorough email. The fix asks for at most 80 words: the decision, the reason and the next step.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section aria-labelledby="results-title">
+      <div class="wrap">
+        <h2 id="results-title">Results</h2>
+        <figure class="costs">
+          <figcaption class="muted">Cost per completed ticket, split into what the model read, what it wrote, and how much it reasoned. Hover or tab through a bar for its numbers.</figcaption>
+          <div class="costs-rows">
+            <div class="cost-row">
+              <span class="name">Baseline</span>
+              <div class="plot">
+                <div class="bar" style="--t: 1">
+                  <span class="input" style="--share: 1397" tabindex="0" role="img" aria-label="Baseline, input: 9,314 tokens, $0.0140" data-tip="Input: 9,314 tokens, $0.0140"></span>
+                  <span class="reply" style="--share: 321" tabindex="0" role="img" aria-label="Baseline, reply: 428 tokens, $0.0032" data-tip="Reply: 428 tokens, $0.0032"></span>
+                  <span class="think" style="--share: 461" tabindex="0" role="img" aria-label="Baseline, thinking: 615 tokens, $0.0046" data-tip="Thinking: 615 tokens, $0.0046"></span>
+                </div>
+                <span class="value">$0.0218</span>
+              </div>
+            </div>
+            <div class="cost-row">
+              <span class="name">Free fixes</span>
+              <div class="plot">
+                <div class="bar" style="--t: 0.666">
+                  <span class="input" style="--share: 834" tabindex="0" role="img" aria-label="Free fixes, input: 5,557 tokens, $0.0083" data-tip="Input: 5,557 tokens, $0.0083"></span>
+                  <span class="reply" style="--share: 150" tabindex="0" role="img" aria-label="Free fixes, reply: 200 tokens, $0.0015" data-tip="Reply: 200 tokens, $0.0015"></span>
+                  <span class="think" style="--share: 467" tabindex="0" role="img" aria-label="Free fixes, thinking: 623 tokens, $0.0047" data-tip="Thinking: 623 tokens, $0.0047"></span>
+                </div>
+                <span class="value">$0.0145</span>
+              </div>
+            </div>
+            <div class="cost-row">
+              <span class="name">Free fixes, lower reasoning</span>
+              <div class="plot">
+                <div class="bar" style="--t: 0.672">
+                  <span class="input" style="--share: 816" tabindex="0" role="img" aria-label="Lower reasoning, input: 5,437 tokens, $0.0082" data-tip="Input: 5,437 tokens, $0.0082"></span>
+                  <span class="reply" style="--share: 148" tabindex="0" role="img" aria-label="Lower reasoning, reply: 197 tokens, $0.0015" data-tip="Reply: 197 tokens, $0.0015"></span>
+                  <span class="think" style="--share: 501" tabindex="0" role="img" aria-label="Lower reasoning, thinking: 669 tokens, $0.0050" data-tip="Thinking: 669 tokens, $0.0050"></span>
+                </div>
+                <span class="value">$0.0147</span>
+              </div>
+            </div>
+          </div>
+          <ul class="legend" aria-label="Cost components">
+            <li style="--swatch: var(--c-input)">Input</li>
+            <li style="--swatch: var(--c-reply)">Reply</li>
+            <li style="--swatch: var(--c-think)">Thinking</li>
+          </ul>
+        </figure>
+
+        <div class="table-wrap">
+          <table>
+            <caption>Averages per ticket over 40 runs per configuration. Thinking tokens are billed as output.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Configuration</th>
+                <th scope="col">Correct</th>
+                <th scope="col">Cost per completed ticket</th>
+                <th scope="col">vs baseline</th>
+                <th scope="col">Input tokens</th>
+                <th scope="col">Reply tokens</th>
+                <th scope="col">Thinking tokens</th>
+                <th scope="col">Reply words</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Baseline</th><td>40/40</td><td>$0.0218</td><td></td><td>9,314</td><td>428</td><td>615</td><td>225</td></tr>
+              <tr><th scope="row">Free fixes</th><td>40/40</td><td>$0.0145</td><td>−33%</td><td>5,557</td><td>200</td><td>623</td><td>63</td></tr>
+              <tr><th scope="row">Free fixes, lower reasoning</th><td>40/40</td><td>$0.0147</td><td>−33%</td><td>5,437</td><td>197</td><td>669</td><td>62</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="prose section-intro">
+          <p>The free fixes were cheaper on 19 of the 20 tickets. Input fell by 40%, mostly from the leaner tool results, and reply tokens by 53%. Reasoning did not change, so it grew from a fifth of the cost to a third. Between the two runs of each configuration, the cost per ticket differed by less than 2%.</p>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="null-title">
+      <div class="wrap">
+        <h2 id="null-title">What did not help</h2>
+        <div class="prose section-intro">
+          <p><strong>Caching saved nothing here.</strong> Gemini caches a prompt only once it reaches 4,096 tokens. With the fixes in place, the longest prompt in the run was 3,019 tokens, so nothing could be cached. In the baseline, 28 requests were long enough, but each began with a different timestamp, so no two could share a cache. The stable prompt is still right: it starts paying as soon as the instructions or retrieved documents push prompts past the minimum.</p>
+          <p><strong>Lower reasoning saved nothing either.</strong> Dropping the reasoning level from high to medium changed the cost by somewhere between 7% less and 9% more, and per ticket it swung from 37% cheaper to 51% dearer. It used slightly more reasoning tokens on average. Accuracy held, but a setting that does not lower the cost is not worth its risk, so the recommendation is to keep it high.</p>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="meaning-title">
+      <div class="wrap">
+        <h2 id="meaning-title">What it means for your stack</h2>
+        <ul class="plain-list">
+          <li><strong>Look at what your tools return.</strong> In this agent, tool results were most of the input, and input was 64% of the baseline bill.</li>
+          <li><strong>Set reply lengths on purpose.</strong> Output is billed at several times the input price, and nobody reads the extra words.</li>
+          <li><strong>Check caching against the provider's minimum.</strong> On short prompts it may not apply at all; on long ones, one volatile line at the top switches it off.</li>
+          <li><strong>Measure reasoning settings, do not assume them.</strong> A lower setting is not automatically cheaper, and the only way to know is cost per completed task on your own traffic.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section aria-labelledby="limits-title">
+      <div class="wrap">
+        <h2 id="limits-title">Method and limits</h2>
+        <div class="prose section-intro">
+          <p>One synthetic store, 20 tickets and one model; your traffic will differ, which is why an audit measures it. The grader checks the order, the action and the refund amount, not the tone of the reply. Costs are Gemini list prices checked on 16 December 2026; the free tier bills nothing, and prices for some Gemini models change in January 2027. The 95% interval comes from resampling the 20 tickets.</p>
+          <!-- TODO(lowburn): point to the public repository once it exists. -->
+          <p>The agent, the test set, the grader and the cost tools are open source, with the instructions to rerun everything: <a href="https://github.com/">source on GitHub</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="contact" class="contact" aria-labelledby="contact-title">
+      <div class="wrap">
+        <h2 id="contact-title">Find out what your agent spends</h2>
+        <div class="prose">
+          <p class="lede">A free snapshot from your usage export shows where the money goes and the largest likely savings, in dollars.</p>
+        </div>
+        <div class="actions">
+          <!-- TODO(lowburn): replace hello@example.com with the real contact address. -->
+          <a class="button" href="mailto:hello@example.com?subject=Cost%20snapshot">Email for a snapshot</a>
+          <a href="index.html#engagement">See how an engagement works</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <p>© 2026 Lowburn</p>
+      <nav aria-label="Footer">
+        <a href="index.html">Home</a>
+        <a href="https://github.com/">Source on GitHub</a>
+        <a href="index.html#contact">Contact</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="chart.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+# Raw run logs stay local; publish the summary in RESULTS.md instead.
+/runs/

@@ -1,0 +1,10 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+dist/
+build/
+# client data never goes in the repo
+/data/
+/reports/
+*.local.json

@@ -1,0 +1,229 @@
+"""Per-request logs written by the application itself: JSON Lines, a JSON array, or CSV.
+
+Each record needs `model` and either a raw provider `usage` object or the flat token
+columns of UsageRecord. Optional: `provider`, `ts`/`timestamp`, `route`, `task_id`,
+`task_success`, `batch`, `speed`, `inference_geo`.
+
+Raw usage shapes understood:
+  Anthropic Messages:   input_tokens (uncached), cache_creation_input_tokens,
+                        cache_creation.{ephemeral_5m,ephemeral_1h}_input_tokens,
+                        cache_read_input_tokens, output_tokens, server_tool_use
+  OpenAI Chat:          prompt_tokens, completion_tokens, prompt_tokens_details.cached_tokens
+  OpenAI Responses:     input_tokens, output_tokens, input_tokens_details.cached_tokens
+  Gemini usage_metadata: prompt_token_count (cached tokens included), cached_content_token_count,
+                        candidates_token_count, thoughts_token_count (billed as output),
+                        tool_use_prompt_token_count; snake_case (Python SDK) or camelCase (REST)
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from pydantic import ValidationError
+
+from ..models import InputError, UsageRecord
+
+_FLAT_TOKEN_FIELDS = (
+    "uncached_input_tokens",
+    "cache_read_tokens",
+    "cache_write_short_tokens",
+    "cache_write_long_tokens",
+    "output_tokens",
+    "requests",
+    "web_search_requests",
+)
+_GOOGLE_ALIASES = {"google", "gemini", "google-ai", "googleai"}
+_TRUE = {"true", "1", "yes", "y", "success", "ok", "pass"}
+_FALSE = {"false", "0", "no", "n", "fail", "failed", "error"}
+
+
+def load(path: Path, text: str) -> list[UsageRecord]:
+    if path.suffix.lower() == ".csv":
+        rows = _csv_rows(text)
+    else:
+        rows = _json_rows(text)
+    records = []
+    for where, row in rows:
+        try:
+            records.append(parse_row(row))
+        except (KeyError, TypeError, ValueError, ValidationError) as exc:
+            raise InputError(f"{path} {where}: {exc}") from exc
+    return records
+
+
+def _csv_rows(text: str) -> list[tuple[str, dict]]:
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or "model" not in reader.fieldnames:
+        raise InputError("CSV needs a header row with at least a 'model' column")
+    return [(f"line {index + 2}", row) for index, row in enumerate(reader)]
+
+
+def _json_rows(text: str) -> list[tuple[str, dict]]:
+    stripped = text.lstrip()
+    if stripped.startswith("["):
+        try:
+            items = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise InputError(f"invalid JSON array: {exc}") from exc
+        return [(f"item {index + 1}", item) for index, item in enumerate(items)]
+    rows = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            rows.append((f"line {number}", json.loads(line)))
+        except json.JSONDecodeError as exc:
+            raise InputError(f"line {number}: invalid JSON: {exc}") from exc
+    return rows
+
+
+def parse_bool(value: Any) -> bool | None:
+    if value is None or isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text == "":
+        return None
+    if text in _TRUE:
+        return True
+    if text in _FALSE:
+        return False
+    raise ValueError(f"cannot read {value!r} as true/false")
+
+
+def _int(value: Any) -> int:
+    if value is None or value == "":
+        return 0
+    return int(float(value))
+
+
+def _time(row: dict) -> datetime | None:
+    raw = row.get("ts") or row.get("timestamp") or row.get("created_at")
+    if raw in (None, ""):
+        return None
+    if isinstance(raw, (int, float)):
+        return datetime.fromtimestamp(raw, tz=UTC)
+    return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+
+
+def _is_gemini_usage(usage: dict) -> bool:
+    return "prompt_token_count" in usage or "promptTokenCount" in usage
+
+
+def _guess_provider(row: dict, usage: dict | None) -> str:
+    if row.get("provider"):
+        provider = str(row["provider"]).lower()
+        return "google" if provider in _GOOGLE_ALIASES else provider
+    if usage and _is_gemini_usage(usage):
+        return "google"
+    if usage and ("prompt_tokens" in usage or "input_tokens_details" in usage):
+        return "openai"
+    model = str(row.get("model", ""))
+    if model.startswith("claude"):
+        return "anthropic"
+    if model.startswith(("gemini", "models/gemini")):
+        return "google"
+    return "unknown"
+
+
+def anthropic_tokens(usage: dict) -> dict[str, int]:
+    creation = usage.get("cache_creation") or {}
+    if creation:
+        short = _int(creation.get("ephemeral_5m_input_tokens"))
+        long_ = _int(creation.get("ephemeral_1h_input_tokens"))
+    else:
+        short, long_ = _int(usage.get("cache_creation_input_tokens")), 0
+    server_tools = usage.get("server_tool_use") or {}
+    return {
+        "uncached_input_tokens": _int(usage.get("input_tokens")),
+        "cache_read_tokens": _int(usage.get("cache_read_input_tokens")),
+        "cache_write_short_tokens": short,
+        "cache_write_long_tokens": long_,
+        "output_tokens": _int(usage.get("output_tokens")),
+        "web_search_requests": _int(server_tools.get("web_search_requests")),
+    }
+
+
+def openai_tokens(usage: dict) -> dict[str, int]:
+    if "prompt_tokens" in usage:  # Chat Completions
+        total_in = _int(usage.get("prompt_tokens"))
+        cached = _int((usage.get("prompt_tokens_details") or {}).get("cached_tokens"))
+        output = _int(usage.get("completion_tokens"))
+    else:  # Responses API
+        total_in = _int(usage.get("input_tokens"))
+        cached = _int((usage.get("input_tokens_details") or {}).get("cached_tokens"))
+        output = _int(usage.get("output_tokens"))
+    return {
+        "uncached_input_tokens": max(0, total_in - cached),
+        "cache_read_tokens": cached,
+        "output_tokens": output,
+    }
+
+
+def gemini_tokens(usage: dict) -> dict[str, int]:
+    """Gemini counts cached tokens inside prompt_token_count and bills thinking as output.
+    Implicit caching reports no cache writes, so none are recorded."""
+    def field(snake: str, camel: str) -> int:
+        return _int(usage.get(snake, usage.get(camel)))
+
+    prompt = field("prompt_token_count", "promptTokenCount")
+    tool_prompt = field("tool_use_prompt_token_count", "toolUsePromptTokenCount")
+    cached = field("cached_content_token_count", "cachedContentTokenCount")
+    return {
+        "uncached_input_tokens": max(0, prompt + tool_prompt - cached),
+        "cache_read_tokens": cached,
+        "output_tokens": field("candidates_token_count", "candidatesTokenCount")
+        + field("thoughts_token_count", "thoughtsTokenCount"),
+    }
+
+
+def _usage_tokens(provider: str, usage: dict) -> dict[str, int]:
+    if provider == "google" or _is_gemini_usage(usage):
+        return gemini_tokens(usage)
+    if provider == "openai":
+        return openai_tokens(usage)
+    return anthropic_tokens(usage)
+
+
+def parse_row(row: dict) -> UsageRecord:
+    if not isinstance(row, dict):
+        raise TypeError("each record must be a JSON object")
+    if not row.get("model"):
+        raise KeyError("missing 'model'")
+    usage = row.get("usage")
+    if isinstance(usage, str):
+        usage = json.loads(usage) if usage.strip() else None
+    provider = _guess_provider(row, usage)
+    model = str(row["model"])
+    if provider == "google":
+        model = model.removeprefix("models/")  # REST resource names: models/gemini-...
+
+    if usage:
+        tokens = _usage_tokens(provider, usage)
+        speed = row.get("speed") or usage.get("speed")
+        geo = row.get("inference_geo") or usage.get("inference_geo")
+    else:
+        tokens = {name: _int(row.get(name)) for name in _FLAT_TOKEN_FIELDS if name in row}
+        speed, geo = row.get("speed"), row.get("inference_geo")
+
+    requests = _int(row.get("requests")) if row.get("requests") not in (None, "") else 1
+    tokens.pop("requests", None)
+    return UsageRecord(
+        provider=provider,
+        model=model,
+        start=_time(row),
+        end=_time(row),
+        requests=requests,
+        batch=bool(parse_bool(row.get("batch"))),
+        fast=speed == "fast",
+        us_only=geo == "us",
+        per_request=requests == 1,
+        route=(str(row["route"]) if row.get("route") not in (None, "") else None),
+        task_id=(str(row["task_id"]) if row.get("task_id") not in (None, "") else None),
+        task_success=parse_bool(row.get("task_success")),
+        **tokens,
+    )
