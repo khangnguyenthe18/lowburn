@@ -2,7 +2,8 @@
 
 Each record needs `model` and either a raw provider `usage` object or the flat token
 columns of UsageRecord. Optional: `provider`, `ts`/`timestamp`, `route`, `task_id`,
-`task_success`, `batch`, `speed`, `inference_geo`.
+`task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
+`tenant_id`), `batch`, `speed`, `inference_geo`.
 
 Raw usage shapes understood:
   Anthropic Messages:   input_tokens (uncached), cache_creation_input_tokens,
@@ -38,6 +39,7 @@ _FLAT_TOKEN_FIELDS = (
     "web_search_requests",
 )
 _GOOGLE_ALIASES = {"google", "gemini", "google-ai", "googleai"}
+_CUSTOMER_KEYS = ("customer", "customer_id", "user", "user_id", "end_user", "tenant", "tenant_id")
 _TRUE = {"true", "1", "yes", "y", "success", "ok", "pass"}
 _FALSE = {"false", "0", "no", "n", "fail", "failed", "error"}
 
@@ -108,6 +110,17 @@ def _time(row: dict) -> datetime | None:
     if isinstance(raw, (int, float)):
         return datetime.fromtimestamp(raw, tz=UTC)
     return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+
+
+def _text(value: Any) -> str | None:
+    return None if value in (None, "") else str(value)
+
+
+def customer_of(row: dict) -> str | None:
+    for key in _CUSTOMER_KEYS:
+        if row.get(key) not in (None, ""):
+            return str(row[key])
+    return None
 
 
 def _is_gemini_usage(usage: dict) -> bool:
@@ -222,8 +235,9 @@ def parse_row(row: dict) -> UsageRecord:
         fast=speed == "fast",
         us_only=geo == "us",
         per_request=requests == 1,
-        route=(str(row["route"]) if row.get("route") not in (None, "") else None),
-        task_id=(str(row["task_id"]) if row.get("task_id") not in (None, "") else None),
+        route=_text(row.get("route")),
+        task_id=_text(row.get("task_id")),
         task_success=parse_bool(row.get("task_success")),
+        customer=customer_of(row),
         **tokens,
     )

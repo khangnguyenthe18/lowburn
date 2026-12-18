@@ -173,4 +173,4 @@ def test_empty_and_missing_files(tmp_path):
 
 def test_unknown_format_name(tmp_path):
     with pytest.raises(InputError, match="unknown format"):
-        load_file(_write(tmp_path, "a.json", "{}"), "langfuse")
+        load_file(_write(tmp_path, "a.json", "{}"), "helicone")

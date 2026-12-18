@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://khangnguyenthe18.github.io/lowburn/sitemap.xml

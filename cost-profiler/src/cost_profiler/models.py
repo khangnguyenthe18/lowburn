@@ -45,6 +45,8 @@ class UsageRecord(BaseModel):
     route: str | None = None
     task_id: str | None = None
     task_success: bool | None = None
+    # The end customer, user or tenant the request served, for unit cost per customer.
+    customer: str | None = None
 
     @property
     def cache_write_tokens(self) -> int:

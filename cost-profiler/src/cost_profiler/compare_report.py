@@ -1,0 +1,130 @@
+"""Render a before/after comparison as a Markdown savings statement or JSON."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from .compare import (
+    COST_UP,
+    NO_CHANGE,
+    PER_TASK,
+    QUALITY_DROPPED,
+    SAVED,
+    Comparison,
+    UnitCost,
+)
+from .report import _pct, _period_text, _usd
+
+METRIC_TEXT = {
+    PER_TASK: "cost per completed task (all task spend, failures included, divided by tasks that succeeded)",
+    "cost per request": "cost per request (all spend divided by requests)",
+}
+
+
+def _signed(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:+.0%}"
+
+
+def _verdict_text(c: Comparison) -> str:
+    interval = c.low is not None
+    if c.quality.status == QUALITY_DROPPED:
+        return ("Not a saving: task success fell by more than the noise, so the cheaper period "
+                "did less of the work.")
+    if c.verdict == SAVED:
+        return ("Saved: the whole 95% interval is below zero." if interval
+                else "Lower, but without an interval (see Notes).")
+    if c.verdict == NO_CHANGE:
+        return "No measurable change: the 95% interval includes zero."
+    if c.verdict == COST_UP:
+        return ("Cost went up: the whole 95% interval is above zero." if interval
+                else "Higher, but without an interval (see Notes).")
+    return "Cannot compare: one period has no completed units."
+
+
+def _units(c: Comparison, unit: UnitCost) -> str:
+    noun = "completed tasks" if c.metric == PER_TASK else "requests"
+    return f"{unit.units:,} {noun}"
+
+
+def render_compare_markdown(c: Comparison, title: str = "Savings statement") -> str:
+    q = c.quality
+    interval = (f" (95% interval {_signed(c.low)} to {_signed(c.high)})"
+                if c.low is not None else "")
+    quality = "not logged"
+    if q.before is not None and q.after is not None:
+        quality = f"{_pct(q.before)} before, {_pct(q.after)} after ({q.status})"
+    lines = [
+        f"# {title}",
+        "",
+        "## Result",
+        "",
+        f"- **Measured on:** {METRIC_TEXT[c.metric]}",
+        f"- **Before:** {_usd(c.before.value)} over {_units(c, c.before)}; "
+        f"{_period_text(c.before_profile)}",
+        f"- **After:** {_usd(c.after.value)} over {_units(c, c.after)}; "
+        f"{_period_text(c.after_profile)}",
+        f"- **Change:** {_signed(c.change)}{interval}",
+        f"- **Verdict:** {_verdict_text(c)}",
+        f"- **Task success:** {quality}",
+    ]
+    if c.period_savings is not None and c.quality.status != QUALITY_DROPPED:
+        monthly = f"; {_usd(c.monthly_savings)} per 30 days" if c.monthly_savings is not None else ""
+        lines.append(f"- **Saved at the after period's volume:** {_usd(c.period_savings)} in the "
+                     f"period{monthly} (before unit cost minus after unit cost, times after units)")
+    if c.by_route:
+        lines += [
+            "",
+            "## By route",
+            "",
+            "| Route | Before | After | Change | Share of spend before | Share after |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+        for row in c.by_route:
+            lines.append(f"| {row.name} | {_usd(row.before.value)} | {_usd(row.after.value)} | "
+                         f"{_signed(row.change)} | {_pct(row.before_share)} | {_pct(row.after_share)} |")
+    lines += [
+        "",
+        "## Model mix (share of spend)",
+        "",
+        "| Model | Before | After |",
+        "|---|---:|---:|",
+    ]
+    for model, before, after in c.model_share:
+        lines.append(f"| {model} | {_pct(before)} | {_pct(after)} |")
+    lines += ["", "## Notes", ""]
+    lines += [f"- {note}" for note in c.notes]
+    return "\n".join(lines) + "\n"
+
+
+def _unit_dict(unit: UnitCost) -> dict[str, Any]:
+    return {"value_usd": unit.value, "units": unit.units, "samples": unit.samples,
+            "log_standard_error": unit.log_se}
+
+
+def render_compare_json(c: Comparison) -> str:
+    doc = {
+        "metric": c.metric,
+        "before": _unit_dict(c.before),
+        "after": _unit_dict(c.after),
+        "change": c.change,
+        "interval_95": None if c.low is None else [c.low, c.high],
+        "verdict": c.verdict,
+        "quality": {
+            "success_rate_before": c.quality.before,
+            "success_rate_after": c.quality.after,
+            "difference_interval_95": (None if c.quality.diff_low is None
+                                       else [c.quality.diff_low, c.quality.diff_high]),
+            "status": c.quality.status,
+        },
+        "period_savings_usd": c.period_savings,
+        "monthly_savings_usd": c.monthly_savings,
+        "by_route": [
+            {"route": r.name, "before": _unit_dict(r.before), "after": _unit_dict(r.after),
+             "change": r.change, "share_before": r.before_share, "share_after": r.after_share}
+            for r in c.by_route
+        ],
+        "model_share": [{"model": m, "before": b, "after": a} for m, b, a in c.model_share],
+        "notes": c.notes,
+    }
+    return json.dumps(doc, indent=2)

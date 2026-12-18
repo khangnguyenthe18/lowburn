@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why Gemini's implicit caching saved nothing | Lowburn</title>
+  <meta name="description" content="Gemini caches prompts implicitly, but only past a minimum length and only from the first token. On a support agent that meant a 0% cache hit rate, for two different reasons.">
+  <link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/guides/gemini-implicit-caching.html">
+  <meta property="og:title" content="Why Gemini's implicit caching saved nothing on our agent">
+  <meta property="og:description" content="Gemini caches prompts implicitly, but only past a minimum length and only from the first token. On a support agent that meant a 0% cache hit rate, for two different reasons.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://khangnguyenthe18.github.io/lowburn/guides/gemini-implicit-caching.html">
+  <meta property="og:image" content="https://khangnguyenthe18.github.io/lowburn/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Lowburn: cut your AI burn, not your quality. A support agent 33% cheaper per resolved ticket.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#f2f0f2">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap">
+  <link rel="stylesheet" href="../styles.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Why Gemini's implicit caching saved nothing on our agent", "description": "Gemini caches prompts implicitly, but only past a minimum length and only from the first token. On a support agent that meant a 0% cache hit rate, for two different reasons.", "url": "https://khangnguyenthe18.github.io/lowburn/guides/gemini-implicit-caching.html", "inLanguage": "en", "publisher": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}, "author": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}, "image": "https://khangnguyenthe18.github.io/lowburn/og.png"}</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-head tint">
+    <div class="wrap">
+      <a class="mark" href="../index.html" aria-label="Lowburn home">
+        <svg viewBox="0 0 22 30" aria-hidden="true"><path d="M11 1S3 10 3 18.5a8 8 0 0 0 16 0C19 10 11 1 11 1Z" fill="#154bce"/><path d="M11 13s-3.5 3.6-3.5 6.4a3.5 3.5 0 0 0 7 0C14.5 16.6 11 13 11 13Z" fill="#fdfbfd"/></svg>
+        Lowburn
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="../case-study.html">Case study</a>
+        <a href="../sample-report.html">Sample report</a>
+        <a href="index.html">Guides</a>
+        <a href="../index.html#engagement">How it works</a>
+        <a href="../index.html#faq">FAQ</a>
+        <a class="button" href="../index.html#contact">Request a snapshot</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero tint" aria-labelledby="g-title">
+      <div class="wrap">
+        <h1 id="g-title" class="guide-title">Why Gemini's implicit caching saved nothing</h1>
+        <p class="lede">On the support agent in the case study, the cache hit rate was 0% in every configuration. One prompt design was too short to cache, and the other started with a timestamp.</p>
+        <p class="meta-line">Measured on Gemini 4 Hydrogen in December 2026. Caching rules change: check the current documentation for your model.</p>
+      </div>
+    </section>
+
+    <section class="band" aria-label="Guide">
+      <div class="wrap">
+        <div class="prose article">
+          <h2>How implicit caching works</h2>
+          <p>Gemini caches repeated prompt prefixes on its own, with no setup, and bills cached tokens at a lower rate. Two conditions decide whether a request benefits. The prompt has to reach a minimum length, and the match runs from the first token, so two prompts share cached tokens only up to the first place where they differ.</p>
+          <p>On Gemini 4 Hydrogen the minimum was 4,096 tokens when this was measured. Minimums differ between models and change over time; Google's <a href="https://ai.google.dev/gemini-api/docs/caching">caching documentation</a> lists the current ones.</p>
+
+          <h2>Reason one: the prompts were too short</h2>
+          <p>After the fixes trimmed what the tools returned, the longest prompt in the run was 3,019 tokens. No request reached 4,096, so no request could be cached. The 0% hit rate was not a bug to fix: there was nothing to cache.</p>
+
+          <h2>Reason two: a timestamp at the top</h2>
+          <p>The baseline prompts were longer. 28 requests passed 4,096 tokens, the longest at 8,556. But each one began with the current time to the second, so no two requests shared even their first line, and every one paid the full input price.</p>
+          <p>The fix is to move anything that changes per request below the part that stays the same. On this agent it saved nothing, because the fixed prompts were under the minimum anyway. It starts to pay as soon as the prompt grows past it: a longer policy, retrieved documents, more tools.</p>
+
+          <h2>Caching estimates run high, ours included</h2>
+          <p>Tools that estimate caching savings tend to assume every request could be cached. The open-source <code>cost-profiler</code> did, at first: on this run it listed a $0.81 caching opportunity. Counting only requests at or over the model's minimum, the estimate is $0.17, all from the 28 long baseline requests the timestamp kept out of the cache. On the fixed traffic it now reports that caching cannot apply.</p>
+
+          <h2>What to check on your own traffic</h2>
+          <ul>
+            <li><strong>Prompt sizes per route, against the caching minimum of your model.</strong> If most prompts are under it, the money is in input size and output length instead.</li>
+            <li><strong>The start of consecutive prompts.</strong> Anything that changes per request above the shared part stops the match: the time, request ids, user names, JSON with keys in a different order, a tool list that is reordered.</li>
+            <li><strong>Static content first.</strong> System instruction, tool definitions and reference documents go at the top, byte for byte the same each time; per-request content goes last.</li>
+            <li><strong>The hit rate after the change, from the usage block</strong> (<code>cached_content_token_count</code> on Gemini). An estimate is not a saving until the bill shows it.</li>
+          </ul>
+        </div>
+        <p class="next-read">Next: <a href="cost-per-completed-task.html">Cost per completed task: the number to cut</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot dark">
+    <div class="wrap">
+      <p>© 2026 Lowburn</p>
+      <nav aria-label="Footer">
+        <a href="../index.html">Home</a>
+        <a href="../case-study.html">Case study</a>
+        <a href="../sample-report.html">Sample report</a>
+        <a href="index.html">Guides</a>
+        <a href="https://github.com/khangnguyenthe18/lowburn">Source on GitHub</a>
+        <a href="../index.html#contact">Contact</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

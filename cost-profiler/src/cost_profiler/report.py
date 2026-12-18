@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .analyze import Profile, Stats
+from .analyze import DaySpend, Profile, Stats, unusual_days
 from .findings import FREE, Finding
+
+TOP_CUSTOMERS = 10
 
 
 def _usd(value: float | None) -> str:
@@ -50,13 +52,21 @@ def _stats_table(title: str, rows: dict[str, Stats], total: float) -> list[str]:
     return lines
 
 
+def _period_text(profile: Profile) -> str:
+    if not (profile.period_start and profile.period_end):
+        return "unknown (no timestamps)"
+    period = f"{profile.period_start:%Y-%m-%d %H:%M} to {profile.period_end:%Y-%m-%d %H:%M} UTC"
+    days = profile.days
+    if days and days >= 1:
+        period += f" ({days:.1f} days)"
+    elif days:
+        period += f" ({days * 24:.1f} hours)"
+    return period
+
+
 def _summary(profile: Profile) -> list[str]:
     total = profile.total
-    period = "unknown (no timestamps)"
-    if profile.period_start and profile.period_end:
-        period = f"{profile.period_start:%Y-%m-%d %H:%M} to {profile.period_end:%Y-%m-%d %H:%M} UTC"
-        if profile.days:
-            period += f" ({profile.days:.1f} days)"
+    period = _period_text(profile)
     monthly = _monthly(profile, total.cost.total)
     batch_share = total.batch_cost / total.cost.total if total.cost.total else None
     lines = [
@@ -83,6 +93,37 @@ def _summary(profile: Profile) -> list[str]:
         share = value / cost.total if cost.total else None
         lines.append(f"| {label} | {_usd(value)} | {_pct(share)} |")
     return lines
+
+
+def _customers(profile: Profile) -> list[str]:
+    if not profile.by_customer:
+        return []
+    count = len(profile.by_customer)
+    top = dict(list(profile.by_customer.items())[:TOP_CUSTOMERS])
+    attributed = sum(stats.cost.total for stats in profile.by_customer.values())
+    lines = ["", "## Spend by customer", "",
+             f"- **Customers:** {count:,}; {_pct(attributed / profile.total.cost.total if profile.total.cost.total else None)} "
+             "of spend is attributed to one"]
+    decile = profile.top_customer_decile_share
+    if decile is not None:
+        lines.append(f"- **Costliest 10% of customers:** {_pct(decile)} of attributed spend")
+    lines += ["", *_stats_table(f"Customer (top {min(count, TOP_CUSTOMERS)})", top,
+                                profile.total.cost.total)]
+    return lines
+
+
+def _unusual_days(spikes: list[DaySpend]) -> list[str]:
+    if not spikes:
+        return []
+    lines = ["## Unusual days", "",
+             "Days far above a typical day (over 3 robust deviations above the median day, "
+             "and at least 1.5x it). Check whether each was planned traffic.", "",
+             "| Day | Spend | x median day | Largest route | Largest model |",
+             "|---|---:|---:|---|---|"]
+    for spike in spikes:
+        lines.append(f"| {spike.day.isoformat()} | {_usd(spike.cost)} | {spike.ratio_to_median:.1f}x | "
+                     f"{spike.top_route or '-'} | {spike.top_model} |")
+    return lines + [""]
 
 
 def _tasks(profile: Profile) -> list[str]:
@@ -153,7 +194,8 @@ def render_markdown(profile: Profile, findings: list[Finding], title: str = "LLM
             ["", "## Spend by route / workspace / project", ""],
             _stats_table("Route", profile.by_route, profile.total.cost.total),
         ]
-    sections += [[""], _tasks(profile), _findings(profile, findings), [""], _caveats(profile, findings)]
+    sections += [_customers(profile), [""], _tasks(profile), _unusual_days(unusual_days(profile)),
+                 _findings(profile, findings), [""], _caveats(profile, findings)]
     return "\n".join(line for section in sections for line in section) + "\n"
 
 
@@ -189,6 +231,13 @@ def render_json(profile: Profile, findings: list[Finding]) -> str:
         "total": _stats_dict(profile.total),
         "by_model": {k: _stats_dict(v) for k, v in profile.by_model.items()},
         "by_route": {k: _stats_dict(v) for k, v in profile.by_route.items()},
+        "by_customer": {k: _stats_dict(v) for k, v in profile.by_customer.items()},
+        "top_customer_decile_share": profile.top_customer_decile_share,
+        "unusual_days": [
+            {"day": d.day.isoformat(), "spend_usd": d.cost, "ratio_to_median": d.ratio_to_median,
+             "top_route": d.top_route, "top_model": d.top_model}
+            for d in unusual_days(profile)
+        ],
         "tasks": None if not tasks else {
             "tasks": tasks.tasks, "succeeded": tasks.succeeded, "failed": tasks.failed,
             "unknown": tasks.unknown, "total_cost_usd": tasks.total_cost,

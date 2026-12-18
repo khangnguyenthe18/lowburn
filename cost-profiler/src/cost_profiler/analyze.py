@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+import statistics
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 from .models import UsageRecord
 from .pricing import CostBreakdown, PricedRecord, PriceTable, price_record
 
 DAYS_PER_MONTH = 30.0
+MIN_DAYS_FOR_SPIKES = 7
+SPIKE_MAD_SCALE = 3.0     # robust z-score threshold, using MAD scaled to a standard deviation
+SPIKE_MIN_RATIO = 1.5     # and at least this many times the median day
+MAD_TO_SD = 1.4826
 
 
 @dataclass
@@ -82,6 +87,7 @@ class Profile:
     total: Stats
     by_model: dict[str, Stats]
     by_route: dict[str, Stats]
+    by_customer: dict[str, Stats]
     tasks: TaskStats | None
     unpriced: dict[str, int]
     notes: list[str]
@@ -104,6 +110,66 @@ class Profile:
             return None
         return DAYS_PER_MONTH / days
 
+    @property
+    def top_customer_decile_share(self) -> float | None:
+        """Share of customer-attributed spend from the costliest 10% of customers."""
+        if len(self.by_customer) < 10:
+            return None
+        costs = [stats.cost.total for stats in self.by_customer.values()]  # sorted by spend
+        total = sum(costs)
+        top = costs[: max(1, len(costs) // 10)]
+        return sum(top) / total if total else None
+
+
+@dataclass
+class DaySpend:
+    day: date
+    cost: float
+    ratio_to_median: float
+    top_route: str | None
+    top_model: str
+
+
+def daily_spend(profile: Profile) -> dict[date, float]:
+    """Spend per calendar day of the records' start times, oldest first. Undated rows are left out."""
+    daily: dict[date, float] = defaultdict(float)
+    for item in profile.priced:
+        if item.record.start is not None:
+            daily[item.record.start.date()] += item.cost.total
+    return dict(sorted(daily.items()))
+
+
+def _largest_on(profile: Profile, day: date) -> tuple[str | None, str]:
+    routes: Counter = Counter()
+    models: Counter = Counter()
+    for item in profile.priced:
+        if item.record.start is not None and item.record.start.date() == day:
+            if item.record.route:
+                routes[item.record.route] += item.cost.total
+            models[item.price_key] += item.cost.total
+    top_route = routes.most_common(1)[0][0] if routes else None
+    return top_route, models.most_common(1)[0][0]
+
+
+def unusual_days(profile: Profile) -> list[DaySpend]:
+    """Days whose spend is far above a typical day: over SPIKE_MAD_SCALE robust deviations
+    above the median and at least SPIKE_MIN_RATIO times it. Needs a week of dated records."""
+    daily = daily_spend(profile)
+    if len(daily) < MIN_DAYS_FOR_SPIKES:
+        return []
+    median = statistics.median(daily.values())
+    if median <= 0:
+        return []
+    mad = statistics.median(abs(v - median) for v in daily.values())
+    threshold = max(median * SPIKE_MIN_RATIO, median + SPIKE_MAD_SCALE * MAD_TO_SD * mad)
+    spikes = []
+    for day, cost in daily.items():
+        if cost > threshold:
+            top_route, top_model = _largest_on(profile, day)
+            spikes.append(DaySpend(day=day, cost=cost, ratio_to_median=cost / median,
+                                   top_route=top_route, top_model=top_model))
+    return sorted(spikes, key=lambda s: -s.cost)
+
 
 def _period(records: list[UsageRecord]) -> tuple[datetime | None, datetime | None]:
     starts = [r.start for r in records if r.start]
@@ -113,7 +179,8 @@ def _period(records: list[UsageRecord]) -> tuple[datetime | None, datetime | Non
     return min(starts), max(ends)
 
 
-def _task_stats(priced: list[PricedRecord]) -> TaskStats | None:
+def task_outcomes(priced: list[PricedRecord]) -> dict[str, tuple[float, bool | None]]:
+    """Cost and outcome per task_id. A task's outcome is the last one reported for it."""
     cost_by_task: dict[str, float] = defaultdict(float)
     outcome: dict[str, bool | None] = {}
     for item in priced:
@@ -122,19 +189,23 @@ def _task_stats(priced: list[PricedRecord]) -> TaskStats | None:
             continue
         cost_by_task[task_id] += item.cost.total
         if item.record.task_success is not None:
-            # A task counts as succeeded if its last reported outcome says so.
             outcome[task_id] = item.record.task_success
         else:
             outcome.setdefault(task_id, None)
-    if not cost_by_task:
+    return {task_id: (cost, outcome[task_id]) for task_id, cost in cost_by_task.items()}
+
+
+def _task_stats(priced: list[PricedRecord]) -> TaskStats | None:
+    tasks = task_outcomes(priced)
+    if not tasks:
         return None
-    stats = TaskStats(tasks=len(cost_by_task), total_cost=sum(cost_by_task.values()))
-    for task_id, result in outcome.items():
+    stats = TaskStats(tasks=len(tasks), total_cost=sum(cost for cost, _ in tasks.values()))
+    for cost, result in tasks.values():
         if result is True:
             stats.succeeded += 1
         elif result is False:
             stats.failed += 1
-            stats.failed_cost += cost_by_task[task_id]
+            stats.failed_cost += cost
         else:
             stats.unknown += 1
     return stats
@@ -144,6 +215,7 @@ def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
     total = Stats()
     by_model: dict[str, Stats] = defaultdict(Stats)
     by_route: dict[str, Stats] = defaultdict(Stats)
+    by_customer: dict[str, Stats] = defaultdict(Stats)
     unpriced: dict[str, int] = defaultdict(int)
     notes: set[str] = set()
     priced_records: list[PricedRecord] = []
@@ -159,6 +231,8 @@ def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
         by_model[priced.price_key].add(priced)
         if record.route:
             by_route[record.route].add(priced)
+        if record.customer:
+            by_customer[record.customer].add(priced)
         if record.priority_tier:
             notes.add("Priority Tier rows are priced at list rates; under a commitment they bill "
                       "against the commitment instead, so their cost here is overstated.")
@@ -178,6 +252,7 @@ def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
         total=total,
         by_model=dict(sorted(by_model.items(), key=lambda kv: -kv[1].cost.total)),
         by_route=dict(sorted(by_route.items(), key=lambda kv: -kv[1].cost.total)),
+        by_customer=dict(sorted(by_customer.items(), key=lambda kv: -kv[1].cost.total)),
         tasks=_task_stats(priced_records),
         unpriced=dict(unpriced),
         notes=sorted(notes),

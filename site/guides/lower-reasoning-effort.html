@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lower reasoning effort did not lower our cost | Lowburn</title>
+  <meta name="description" content="Dropping Gemini's thinking level from high to medium on a support agent: accuracy held, and cost changed by somewhere between 7% less and 9% more.">
+  <link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/guides/lower-reasoning-effort.html">
+  <meta property="og:title" content="Lower reasoning effort did not lower our cost">
+  <meta property="og:description" content="Dropping Gemini's thinking level from high to medium on a support agent: accuracy held, and cost changed by somewhere between 7% less and 9% more.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://khangnguyenthe18.github.io/lowburn/guides/lower-reasoning-effort.html">
+  <meta property="og:image" content="https://khangnguyenthe18.github.io/lowburn/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Lowburn: cut your AI burn, not your quality. A support agent 33% cheaper per resolved ticket.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#f2f0f2">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap">
+  <link rel="stylesheet" href="../styles.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Lower reasoning effort did not lower our cost", "description": "Dropping Gemini's thinking level from high to medium on a support agent: accuracy held, and cost changed by somewhere between 7% less and 9% more.", "url": "https://khangnguyenthe18.github.io/lowburn/guides/lower-reasoning-effort.html", "inLanguage": "en", "publisher": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}, "author": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}, "image": "https://khangnguyenthe18.github.io/lowburn/og.png"}</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-head tint">
+    <div class="wrap">
+      <a class="mark" href="../index.html" aria-label="Lowburn home">
+        <svg viewBox="0 0 22 30" aria-hidden="true"><path d="M11 1S3 10 3 18.5a8 8 0 0 0 16 0C19 10 11 1 11 1Z" fill="#154bce"/><path d="M11 13s-3.5 3.6-3.5 6.4a3.5 3.5 0 0 0 7 0C14.5 16.6 11 13 11 13Z" fill="#fdfbfd"/></svg>
+        Lowburn
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="../case-study.html">Case study</a>
+        <a href="../sample-report.html">Sample report</a>
+        <a href="index.html">Guides</a>
+        <a href="../index.html#engagement">How it works</a>
+        <a href="../index.html#faq">FAQ</a>
+        <a class="button" href="../index.html#contact">Request a snapshot</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero tint" aria-labelledby="g-title">
+      <div class="wrap">
+        <h1 id="g-title" class="guide-title">Lower reasoning effort did not lower our cost</h1>
+        <p class="lede">Turning reasoning down is the first setting many teams reach for. On the agent in the case study it bought nothing, and ticket by ticket it swung both ways.</p>
+        <p class="meta-line">Measured on Gemini 4 Hydrogen in December 2026, at list prices.</p>
+      </div>
+    </section>
+
+    <section class="band" aria-label="Guide">
+      <div class="wrap">
+        <div class="prose article">
+          <h2>The test</h2>
+          <p>The same support agent and the same 20 tickets as in the <a href="../case-study.html">case study</a>, each run twice, with the three free fixes already in place. The only change was the thinking level, from high (the default) to medium. A script graded every answer.</p>
+          <div class="table-wrap">
+            <table>
+              <caption>Averages per ticket over 40 runs per setting.</caption>
+              <thead>
+                <tr><th scope="col">Thinking level</th><th scope="col">Correct</th><th scope="col">Cost per completed ticket</th><th scope="col">Thinking tokens</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">High (default)</th><td>40/40</td><td>$0.0145</td><td>623</td></tr>
+                <tr><th scope="row">Medium</th><td>40/40</td><td>$0.0147</td><td>669</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h2>What happened</h2>
+          <p>The cost changed by somewhere between 7% less and 9% more (a 95% interval, bootstrapped over the 20 tickets). Ticket by ticket, the change ranged from 37% cheaper to 51% more expensive. On average the model used slightly more thinking tokens at medium than at high.</p>
+          <p>So the lower setting did not reliably cut thinking, and the swings between tickets were wide enough that a quick test on a handful of examples could have shown a saving, or a loss, by chance.</p>
+
+          <h2>What to do instead</h2>
+          <ul>
+            <li><strong>Test a reasoning setting like a model change:</strong> on an eval built from real tasks, not on a few prompts.</li>
+            <li><strong>Judge it by cost per completed task with an interval,</strong> not by the average of one run.</li>
+            <li><strong>If the interval straddles zero, keep the setting with less quality risk.</strong> Here that meant keeping the default.</li>
+            <li><strong>Look at where the spend went.</strong> Thinking was about a third (32%) of the fixed agent's spend, and the thinking level did not move it. The next thing worth testing there is a smaller model, with the same eval.</li>
+          </ul>
+        </div>
+        <p class="next-read">Next: <a href="gemini-implicit-caching.html">Why Gemini's implicit caching saved nothing</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot dark">
+    <div class="wrap">
+      <p>© 2026 Lowburn</p>
+      <nav aria-label="Footer">
+        <a href="../index.html">Home</a>
+        <a href="../case-study.html">Case study</a>
+        <a href="../sample-report.html">Sample report</a>
+        <a href="index.html">Guides</a>
+        <a href="https://github.com/khangnguyenthe18/lowburn">Source on GitHub</a>
+        <a href="../index.html#contact">Contact</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

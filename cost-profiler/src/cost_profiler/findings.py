@@ -7,11 +7,14 @@ verified from usage after the change, tradeoffs need an eval before shipping.
 
 from __future__ import annotations
 
+import statistics
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 
 from .analyze import Profile, Stats
-from .pricing import ModelPrice, PricedRecord
+from .models import InputError
+from .pricing import ModelPrice, PricedRecord, price_record
 
 FREE = "free"          # lowers cost without lowering quality
 TRADEOFF = "tradeoff"  # may change quality; needs an eval first
@@ -21,6 +24,12 @@ WEAK_CACHE_REUSE = 1.0   # reads per written token below this: writes rarely pay
 OUTPUT_HEAVY = 0.4
 DOMINANT_MODEL = 0.6
 TOP_ROUTES = 3
+RETRY_WINDOW_SECONDS = 120   # an identical prompt re-sent within this gap counts as a repeat
+MIN_REPEATS = 3
+MIN_REPEAT_SHARE = 0.01
+LOOP_FACTOR = 3              # a task with this many times the route's median calls is a long loop
+LOOP_MIN_CALLS = 10
+LOOP_MIN_TASKS = 10          # a route needs this many tasks before its median means anything
 
 
 def _cache_action(price: ModelPrice) -> str:
@@ -47,6 +56,8 @@ class Finding:
 @dataclass
 class Assumptions:
     target_cache_hit: float = 0.7
+    # What-if repricing: the same token counts priced on another model, {from: to}.
+    reprice: dict[str, str] = field(default_factory=dict)
 
 
 def _write_premium(item: PricedRecord) -> float:
@@ -232,6 +243,126 @@ def _dominant_model(profile: Profile) -> Finding | None:
     )
 
 
+def _close_in_time(earlier: datetime | None, later: datetime | None) -> bool:
+    if earlier is None or later is None:
+        return True  # undated rows: identical prompts in one task are still suspect
+    return abs(later.timestamp() - earlier.timestamp()) <= RETRY_WINDOW_SECONDS
+
+
+def _repeat_calls(profile: Profile) -> Finding | None:
+    """Calls in one task that re-send a prompt of exactly the same size, on the same model,
+    shortly after an earlier one. Agent turns grow the prompt, so an identical size usually
+    means the app re-ran a call (a parse failure, a timeout retry, a duplicate submit)."""
+    by_task: dict[str, list[PricedRecord]] = defaultdict(list)
+    for item in profile.priced:
+        if item.record.task_id and item.record.per_request:
+            by_task[item.record.task_id].append(item)
+    repeats, cost, tasks_hit = 0, 0.0, set()
+    for task_id, items in by_task.items():
+        items.sort(key=lambda p: (p.record.start is None,
+                                  p.record.start.timestamp() if p.record.start else 0.0))
+        seen: list[PricedRecord] = []
+        for item in items:
+            record = item.record
+            if record.total_input_tokens and any(
+                prev.record.model == record.model
+                and prev.record.total_input_tokens == record.total_input_tokens
+                and _close_in_time(prev.record.start, record.start)
+                for prev in seen
+            ):
+                repeats += 1
+                cost += item.cost.total
+                tasks_hit.add(task_id)
+            seen.append(item)
+    total = profile.total.cost.total
+    if not repeats or not total or (repeats < MIN_REPEATS and cost / total < MIN_REPEAT_SHARE):
+        return None
+    return Finding(
+        key="repeat-calls",
+        kind=FREE,
+        title=f"{repeats:,} calls in {len(tasks_hit):,} tasks re-sent an identical prompt",
+        savings=cost,
+        basis=(f"spend on calls whose prompt matched an earlier call in the same task, same model, "
+               f"within {RETRY_WINDOW_SECONDS}s; a ceiling, since some may be deliberate sampling"),
+        action=("Find why calls are re-run: unparseable output (use structured outputs), client "
+                "timeouts shorter than the model needs, or retries on errors that will not clear."),
+    )
+
+
+def _long_loops(profile: Profile) -> list[Finding]:
+    """Tasks that made far more calls than is usual for their route."""
+    calls: dict[str, int] = defaultdict(int)
+    cost: dict[str, float] = defaultdict(float)
+    route_of: dict[str, str] = {}
+    for item in profile.priced:
+        record = item.record
+        if not record.task_id or not record.route:
+            continue
+        calls[record.task_id] += record.requests
+        cost[record.task_id] += item.cost.total
+        route_of.setdefault(record.task_id, record.route)
+    tasks_by_route: dict[str, list[str]] = defaultdict(list)
+    for task_id, route in route_of.items():
+        tasks_by_route[route].append(task_id)
+    findings = []
+    for route, tasks in tasks_by_route.items():
+        if len(tasks) < LOOP_MIN_TASKS:
+            continue
+        median_calls = statistics.median(calls[t] for t in tasks)
+        median_cost = statistics.median(cost[t] for t in tasks)
+        limit = max(LOOP_MIN_CALLS, LOOP_FACTOR * median_calls)
+        long_tasks = [t for t in tasks if calls[t] >= limit]
+        excess = sum(max(0.0, cost[t] - median_cost) for t in long_tasks)
+        if not long_tasks or excess <= 0:
+            continue
+        findings.append(Finding(
+            key=f"long-loops:{route}",
+            kind=TRADEOFF,
+            title=(f"{len(long_tasks):,} tasks on '{route}' made {LOOP_FACTOR}x+ the usual calls "
+                   f"(median {median_calls:g}, these {min(calls[t] for t in long_tasks)}+)"),
+            savings=excess,
+            basis="their spend above the route's median task cost; a ceiling",
+            action=("Read those traces for repeated tool calls, missing stop conditions or errors "
+                    "the agent keeps retrying. Cap steps per task only with an eval: a cap can cut "
+                    "tasks that needed the extra steps."),
+        ))
+    return findings
+
+
+def _reprice(profile: Profile, source: str, target: str) -> Finding | None:
+    """The same token counts priced on another model: a what-if, never a recommendation."""
+    table = profile.price_table
+    if table.lookup(target) is None:
+        raise InputError(f"--reprice: no price entry for '{target}'")
+    found = table.lookup(source)
+    if found is None:
+        raise InputError(f"--reprice: no price entry for '{source}'")
+    source_key = found[0]
+    target_provider = table.lookup(target)[1].provider
+    current = repriced = 0.0
+    for item in profile.priced:
+        if item.price_key != source_key:
+            continue
+        moved = item.record.model_copy(update={"model": target, "provider": target_provider})
+        priced = price_record(moved, table)
+        current += item.cost.total
+        repriced += priced.cost.total if priced else 0.0
+    if not current:
+        return None
+    savings = current - repriced
+    direction = "less" if savings >= 0 else "more"
+    return Finding(
+        key=f"reprice:{source_key}->{target}",
+        kind=TRADEOFF,
+        title=f"The same tokens on {target} would cost {abs(savings) / current:.0%} {direction} than on {source_key}",
+        savings=savings if savings > 0 else None,
+        basis=("same token counts at list prices; another model tokenizes, reasons and answers "
+               "differently, so real counts and success rates will differ"),
+        action=(f"Run {target} against {source_key} on an eval of real traffic and compare cost "
+                "per completed task before moving any route."),
+    )
+
+
 def find_opportunities(profile: Profile, assumptions: Assumptions | None = None) -> list[Finding]:
     assumptions = assumptions or Assumptions()
     findings: list[Finding] = []
@@ -244,8 +375,9 @@ def find_opportunities(profile: Profile, assumptions: Assumptions | None = None)
             if finding:
                 findings.append(finding)
     findings.extend(_batch(profile))
-    for finding in (_failed_tasks(profile), _dominant_model(profile)):
-        if finding:
-            findings.append(finding)
+    findings.extend(_long_loops(profile))
+    candidates = [_repeat_calls(profile), _failed_tasks(profile), _dominant_model(profile)]
+    candidates += [_reprice(profile, src, dst) for src, dst in assumptions.reprice.items()]
+    findings.extend(finding for finding in candidates if finding)
     # Free wins before tradeoffs, then by dollars; unestimated last.
     return sorted(findings, key=lambda f: (f.kind != FREE, f.savings is None, -(f.savings or 0)))

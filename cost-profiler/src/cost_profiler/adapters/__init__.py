@@ -7,9 +7,15 @@ from pathlib import Path
 from typing import Any
 
 from ..models import InputError, UsageRecord
-from . import anthropic_usage, openai_usage, request_log
+from . import anthropic_usage, langfuse, litellm, openai_usage, otel, request_log
 
-FORMATS = ("auto", "anthropic-usage", "openai-usage", "requests")
+FORMATS = ("auto", "anthropic-usage", "openai-usage", "requests", "otel", "litellm", "langfuse")
+_LINE_LOADERS = {
+    "requests": request_log.load,
+    "otel": otel.load,
+    "litellm": litellm.load,
+    "langfuse": langfuse.load,
+}
 
 
 def _pages(doc: Any) -> list[dict]:
@@ -21,13 +27,43 @@ def _pages(doc: Any) -> list[dict]:
     return []
 
 
+def _row_format(row: Any) -> str | None:
+    """The format one JSON object belongs to, when it is unmistakable."""
+    if otel.is_otlp(row):
+        return "otel"
+    if litellm.is_spend_log_row(row):
+        return "litellm"
+    if langfuse.is_observation(row):
+        return "langfuse"
+    return None
+
+
+def _first_line(text: str) -> Any:
+    for line in text.splitlines():
+        if line.strip():
+            try:
+                return json.loads(line)
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
 def detect_format(path: Path, text: str) -> str:
-    if path.suffix.lower() in (".csv", ".jsonl", ".ndjson"):
+    if path.suffix.lower() == ".csv":
         return "requests"
     try:
         doc = json.loads(text)
     except json.JSONDecodeError:
-        return "requests"  # not one JSON document: treat as JSON Lines
+        # JSON Lines: one object per line, from an app log or a tool's export
+        return _row_format(_first_line(text)) or "requests"
+    if path.suffix.lower() in (".jsonl", ".ndjson"):
+        return _row_format(doc) or "requests"  # a one-line JSON Lines file
+    if otel.is_otlp(doc):
+        return "otel"
+    if isinstance(doc, list) and doc and litellm.is_spend_log_row(doc[0]):
+        return "litellm"
+    if langfuse.observations(doc):
+        return "langfuse"
     for page in _pages(doc):
         rows = page.get("data")
         if not isinstance(rows, list) or not rows:
@@ -54,8 +90,8 @@ def load_file(path: Path, fmt: str = "auto") -> list[UsageRecord]:
 
     if fmt == "auto":
         fmt = detect_format(path, text)
-    if fmt == "requests":
-        return request_log.load(path, text)
+    if fmt in _LINE_LOADERS:
+        return _LINE_LOADERS[fmt](path, text)
 
     try:
         doc = json.loads(text)
