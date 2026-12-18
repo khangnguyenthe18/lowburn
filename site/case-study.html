@@ -8,6 +8,7 @@
   <meta property="og:title" content="A support agent 33% cheaper per resolved ticket">
   <meta property="og:description" content="Same model, same 20 tickets run twice, every answer graded by code. What worked, what did not, and why.">
   <meta property="og:type" content="article">
+  <meta name="theme-color" content="#f2f0f2">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,10 +18,10 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="site-head">
+  <header class="site-head tint">
     <div class="wrap">
       <a class="mark" href="index.html" aria-label="Lowburn home">
-        <svg viewBox="0 0 22 30" aria-hidden="true"><path d="M11 1S3 10 3 18.5a8 8 0 0 0 16 0C19 10 11 1 11 1Z" fill="#2f5bea"/><path d="M11 13s-3.5 3.6-3.5 6.4a3.5 3.5 0 0 0 7 0C14.5 16.6 11 13 11 13Z" fill="#a9bdff"/></svg>
+        <svg viewBox="0 0 22 30" aria-hidden="true"><path d="M11 1S3 10 3 18.5a8 8 0 0 0 16 0C19 10 11 1 11 1Z" fill="#154bce"/><path d="M11 13s-3.5 3.6-3.5 6.4a3.5 3.5 0 0 0 7 0C14.5 16.6 11 13 11 13Z" fill="#fdfbfd"/></svg>
         Lowburn
       </a>
       <nav class="site-nav" aria-label="Main">
@@ -33,9 +34,9 @@
   </header>
 
   <main id="main">
-    <section class="hero">
+    <section class="hero tint" aria-labelledby="cs-title">
       <div class="wrap">
-        <h1>A support agent, 33% cheaper per resolved ticket</h1>
+        <h1 id="cs-title" class="cs-title">A support agent, 33% cheaper per resolved ticket</h1>
         <p class="lede">A before-and-after measurement on a customer-support agent: the same model and the same 20 tickets, each run twice, every answer graded by code. Three fixes that leave the model alone cut the cost per completed task by a third, and accuracy did not move.</p>
         <dl class="facts">
           <div><dt>Cost per completed ticket</dt><dd>$0.0218 to $0.0145</dd></div>
@@ -45,7 +46,7 @@
       </div>
     </section>
 
-    <section aria-labelledby="agent-title">
+    <section class="band" aria-labelledby="agent-title">
       <div class="wrap">
         <h2 id="agent-title">The agent and the test</h2>
         <div class="prose section-intro">
@@ -56,24 +57,24 @@
       </div>
     </section>
 
-    <section aria-labelledby="changes-title">
+    <section class="band cont" aria-labelledby="changes-title">
       <div class="wrap">
         <h2 id="changes-title">What changed</h2>
         <p class="section-intro">The baseline has three habits common in production code. The free fixes undo them and change nothing else: same model, same reasoning level, same tools, same policy.</p>
-        <ol class="changes">
-          <li><strong>A stable prompt.</strong> The baseline started its instructions with the current time to the second, a common way to tell a model the date. The fix moves the date, at day precision, below the instructions, so every request begins with identical text that a provider can cache.</li>
-          <li><strong>Lean tool results.</strong> The baseline's tools returned the whole internal record, pretty-printed: payment details, warehouse codes, carrier scans, audit logs. The fix returns only the fields a support decision uses. A test checks that both versions carry the same facts.</li>
-          <li><strong>A reply length.</strong> The baseline asked for a warm, thorough email. The fix asks for at most 80 words: the decision, the reason and the next step.</li>
+        <ol class="fixes">
+          <li><span><strong>A stable prompt</strong> The baseline started its instructions with the current time to the second, a common way to tell a model the date. The fix moves the date, at day precision, below the instructions, so every request begins with identical text that a provider can cache.</span></li>
+          <li><span><strong>Lean tool results</strong> The baseline's tools returned the whole internal record, pretty-printed: payment details, warehouse codes, carrier scans, audit logs. The fix returns only the fields a support decision uses. A test checks that both versions carry the same facts.</span></li>
+          <li><span><strong>A reply length</strong> The baseline asked for a warm, thorough email. The fix asks for at most 80 words: the decision, the reason and the next step.</span></li>
         </ol>
       </div>
     </section>
 
-    <section aria-labelledby="results-title">
+    <section class="band tint" aria-labelledby="results-title">
       <div class="wrap">
         <h2 id="results-title">Results</h2>
         <figure class="costs">
           <figcaption class="muted">Cost per completed ticket, split into what the model read, what it wrote, and how much it reasoned. Hover or tab through a bar for its numbers.</figcaption>
-          <div class="costs-rows">
+          <div class="rows">
             <div class="cost-row">
               <span class="name">Baseline</span>
               <div class="plot">
@@ -132,8 +133,8 @@
             </thead>
             <tbody>
               <tr><th scope="row">Baseline</th><td>40/40</td><td>$0.0218</td><td></td><td>9,314</td><td>428</td><td>615</td><td>225</td></tr>
-              <tr><th scope="row">Free fixes</th><td>40/40</td><td>$0.0145</td><td>−33%</td><td>5,557</td><td>200</td><td>623</td><td>63</td></tr>
-              <tr><th scope="row">Free fixes, lower reasoning</th><td>40/40</td><td>$0.0147</td><td>−33%</td><td>5,437</td><td>197</td><td>669</td><td>62</td></tr>
+              <tr><th scope="row">Free fixes</th><td>40/40</td><td>$0.0145</td><td class="good">−33%</td><td>5,557</td><td>200</td><td>623</td><td>63</td></tr>
+              <tr><th scope="row">Free fixes, lower reasoning</th><td>40/40</td><td>$0.0147</td><td class="good">−33%</td><td>5,437</td><td>197</td><td>669</td><td>62</td></tr>
             </tbody>
           </table>
         </div>
@@ -144,29 +145,35 @@
       </div>
     </section>
 
-    <section aria-labelledby="null-title">
+    <section class="band" aria-labelledby="null-title">
       <div class="wrap">
         <h2 id="null-title">What did not help</h2>
-        <div class="prose section-intro">
-          <p><strong>Caching saved nothing here.</strong> Gemini caches a prompt only once it reaches 4,096 tokens. With the fixes in place, the longest prompt in the run was 3,019 tokens, so nothing could be cached. In the baseline, 28 requests were long enough, but each began with a different timestamp, so no two could share a cache. The stable prompt is still right: it starts paying as soon as the instructions or retrieved documents push prompts past the minimum.</p>
-          <p><strong>Lower reasoning saved nothing either.</strong> Dropping the reasoning level from high to medium changed the cost by somewhere between 7% less and 9% more, and per ticket it swung from 37% cheaper to 51% dearer. It used slightly more reasoning tokens on average. Accuracy held, but a setting that does not lower the cost is not worth its risk, so the recommendation is to keep it high.</p>
+        <div class="callouts">
+          <div class="callout">
+            <h3>Caching saved nothing here</h3>
+            <p>Gemini caches a prompt only once it reaches 4,096 tokens. With the fixes in place, the longest prompt in the run was 3,019 tokens, so nothing could be cached. In the baseline, 28 requests were long enough, but each began with a different timestamp, so no two could share a cache. The stable prompt is still right: it starts paying as soon as the instructions or retrieved documents push prompts past the minimum.</p>
+          </div>
+          <div class="callout">
+            <h3>Lower reasoning saved nothing either</h3>
+            <p>Dropping the reasoning level from high to medium changed the cost by somewhere between 7% less and 9% more, and per ticket it swung from 37% cheaper to 51% dearer. It used slightly more reasoning tokens on average. Accuracy held, but a setting that does not lower the cost is not worth its risk, so the recommendation is to keep it high.</p>
+          </div>
         </div>
       </div>
     </section>
 
-    <section aria-labelledby="meaning-title">
+    <section class="band cont" aria-labelledby="meaning-title">
       <div class="wrap">
         <h2 id="meaning-title">What it means for your stack</h2>
-        <ul class="plain-list">
-          <li><strong>Look at what your tools return.</strong> In this agent, tool results were most of the input, and input was 64% of the baseline bill.</li>
-          <li><strong>Set reply lengths on purpose.</strong> Output is billed at several times the input price, and nobody reads the extra words.</li>
-          <li><strong>Check caching against the provider's minimum.</strong> On short prompts it may not apply at all; on long ones, one volatile line at the top switches it off.</li>
-          <li><strong>Measure reasoning settings, do not assume them.</strong> A lower setting is not automatically cheaper, and the only way to know is cost per completed task on your own traffic.</li>
+        <ul class="checks">
+          <li><span><strong>Look at what your tools return.</strong> In this agent, tool results were most of the input, and input was 64% of the baseline bill.</span></li>
+          <li><span><strong>Set reply lengths on purpose.</strong> Output is billed at several times the input price, and nobody reads the extra words.</span></li>
+          <li><span><strong>Check caching against the provider's minimum.</strong> On short prompts it may not apply at all; on long ones, one volatile line at the top switches it off.</span></li>
+          <li><span><strong>Measure reasoning settings, do not assume them.</strong> A lower setting is not automatically cheaper, and the only way to know is cost per completed task on your own traffic.</span></li>
         </ul>
       </div>
     </section>
 
-    <section aria-labelledby="limits-title">
+    <section class="band cont" aria-labelledby="limits-title">
       <div class="wrap">
         <h2 id="limits-title">Method and limits</h2>
         <div class="prose section-intro">
@@ -176,12 +183,10 @@
       </div>
     </section>
 
-    <section id="contact" class="contact" aria-labelledby="contact-title">
+    <section id="contact" class="contact dark" aria-labelledby="contact-title">
       <div class="wrap">
         <h2 id="contact-title">Find out what your agent spends</h2>
-        <div class="prose">
-          <p class="lede">A free snapshot from your usage export shows where the money goes and the largest likely savings, in dollars.</p>
-        </div>
+        <p class="lede">A free snapshot from your usage export shows where the money goes and the largest likely savings, in dollars.</p>
         <div class="actions">
           <a class="button" href="mailto:thekhang2004@gmail.com?subject=Cost%20snapshot">Email for a snapshot</a>
           <a href="index.html#engagement">See how an engagement works</a>
@@ -191,7 +196,7 @@
     </section>
   </main>
 
-  <footer class="site-foot">
+  <footer class="site-foot dark">
     <div class="wrap">
       <p>© 2026 Lowburn</p>
       <nav aria-label="Footer">
