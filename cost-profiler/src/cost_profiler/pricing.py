@@ -87,6 +87,11 @@ class ModelPrice(TokenRates):
     valid_until: date | None = None
     # The next cheaper tier the provider sells in the same line, for the right-sizing what-if.
     smaller: str | None = None
+    # A newer model in the same line (same tier), for the "newer model costs less" what-if.
+    newer: str | None = None
+    # How many times the tokens the same text counts as on `newer`: above 1 when the newer
+    # model's tokenizer splits text finer (Claude models before Opus 4.7 to later ones: ~1.3).
+    newer_token_factor: float = Field(default=1.0, ge=0.5, le=3.0)
 
 
 class ProviderPrice(BaseModel):
@@ -143,11 +148,13 @@ def stale_price_note(table: PriceTable, today: date | None = None, days: int = S
             "list prices may have changed. Re-check them, or pass current rates with --pricing.")
 
 
-def _check_smaller(table: PriceTable, source: str) -> PriceTable:
-    missing = sorted(f"{key} -> {price.smaller}" for key, price in table.models.items()
-                     if price.smaller and price.smaller not in table.models)
-    if missing:
-        raise InputError(f"{source}: 'smaller' names a model with no price entry: {', '.join(missing)}")
+def _check_links(table: PriceTable, source: str) -> PriceTable:
+    """'smaller' and 'newer' must name models that have a price entry."""
+    for field in ("smaller", "newer"):
+        missing = sorted(f"{key} -> {getattr(price, field)}" for key, price in table.models.items()
+                         if getattr(price, field) and getattr(price, field) not in table.models)
+        if missing:
+            raise InputError(f"{source}: '{field}' names a model with no price entry: {', '.join(missing)}")
     return table
 
 
@@ -156,12 +163,12 @@ def load_price_table(path: Path | None = None) -> PriceTable:
     bundled = resources.files("cost_profiler").joinpath("data/pricing.json").read_text("utf-8")
     table = PriceTable.model_validate_json(bundled)
     if path is None:
-        return _check_smaller(table, "bundled pricing.json")
+        return _check_links(table, "bundled pricing.json")
     try:
         override = PriceTable.model_validate_json(path.read_text("utf-8"))
     except (OSError, ValidationError, json.JSONDecodeError) as exc:
         raise InputError(f"{path}: invalid pricing file: {exc}") from exc
-    return _check_smaller(table.merged_with(override), str(path))
+    return _check_links(table.merged_with(override), str(path))
 
 
 @dataclass

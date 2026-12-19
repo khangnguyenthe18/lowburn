@@ -1,7 +1,7 @@
 """Write a synthetic request log for demos: examples/sample_requests.jsonl.
 
 Every row is made up, from a fixed seed, so the output is the same on every run. It describes
-an imaginary helpdesk product with four LLM routes over 14 days:
+an imaginary helpdesk product with five LLM routes over 14 days:
 
   support-agent   multi-turn agent on claude-opus-5-5; a 7,000-token static prefix that only
                   some tasks cache; a few calls re-sent after a parse failure; a few tasks that
@@ -17,8 +17,13 @@ an imaginary helpdesk product with four LLM routes over 14 days:
                   in eight runs out of output tokens while still reasoning (status incomplete) and is
                   asked again. Each document session is a task, and its outcome is the user's thumbs
                   up or down on the last answer
+  account-chat    the in-app assistant customers chat with, still on claude-haiku-4-5; a 6,000-token
+                  prompt cached with the default 5-minute duration, and people who stop to read or
+                  check something, so about a third of turns come 5 to 40 minutes after the last and
+                  write the whole conversation to the cache again
 
-Every row carries a `team` label (support, reporting, legal) for the spend-by-team breakdown.
+Every row carries a `team` label (support, reporting, legal) for the spend-by-team breakdown, and a
+request id (msg_... for Claude, resp_... for OpenAI) as the provider would return it.
 
 Rows of the last two routes carry a prompt fingerprint (`prompt_fp`), as an app that does not
 log prompt text would: block hashes of the synthetic prompt, never the text.
@@ -46,8 +51,10 @@ DAYS = 14
 INCIDENT_DAY = datetime(2026, 12, 2, tzinfo=UTC)
 ACCOUNTS = [f"acct-{n:02d}" for n in range(1, 31)]
 WEIGHTS = [1 / (rank ** 1.1) for rank in range(1, len(ACCOUNTS) + 1)]   # a few big accounts
-OPUS, SONNET, SOL = "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.2-sol"
-TEAMS = {"support-agent": "support", "ticket-triage": "support", "nightly-digest": "reporting", "doc-qa": "legal"}
+OPUS, SONNET, SOL, HAIKU = "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.2-sol", "claude-haiku-4-5"
+TEAMS = {"support-agent": "support", "ticket-triage": "support", "nightly-digest": "reporting", "doc-qa": "legal",
+         "account-chat": "support"}
+CHAT_PROMPT = 6_000     # assistant instructions and help-center excerpts
 DOC_MAX_OUTPUT = 4_000     # max_output_tokens on doc-qa
 DOC_TRUNCATED_SHARE = 0.12
 PREFIX = 7_000          # system prompt and tool definitions
@@ -204,6 +211,36 @@ def _doc_qa_day(rng: random.Random, day: datetime, offset: int) -> list[dict]:
     return rows
 
 
+def _chat_pause(rng: random.Random) -> timedelta:
+    """Time until the customer's next message: usually a minute or two, often a longer stop."""
+    draw = rng.random()
+    if draw < 0.6:
+        return timedelta(seconds=rng.randint(20, 240))
+    if draw < 0.93:
+        return timedelta(minutes=rng.uniform(5.5, 40))
+    return timedelta(hours=rng.uniform(1.5, 5))
+
+
+def _chat_day(rng: random.Random, day: datetime, counter: list[int]) -> list[dict]:
+    chats = rng.randint(12, 18) if day.weekday() >= 5 else rng.randint(30, 40)
+    rows = []
+    for _ in range(chats):
+        counter[0] += 1
+        task_id, customer = f"C{counter[0]:05d}", rng.choices(ACCOUNTS, WEIGHTS)[0]
+        at = day + timedelta(hours=rng.uniform(8, 21))
+        cached, last_at = 0, None
+        for _turn in range(rng.randint(3, 9)):
+            message, answer = rng.randint(40, 220), rng.randint(150, 400)
+            prompt = (CHAT_PROMPT if not cached else cached) + message
+            fresh = last_at is not None and at - last_at <= timedelta(minutes=5)
+            read = cached if fresh else 0
+            rows.append(_row(at, HAIKU, "account-chat", customer, 20, answer, read, prompt - read - 20, task_id))
+            cached, last_at = prompt + answer, at
+            at += _chat_pause(rng)
+        rows[-1]["task_success"] = rng.random() < 0.85
+    return rows
+
+
 def revenue_rows() -> list[tuple[str, int]]:
     """Made-up monthly plans: one enterprise account, a few teams, many small plans, and six
     free accounts that have no revenue row at all."""
@@ -217,15 +254,19 @@ def generate(seed: int = SEED) -> list[dict]:
     rng = random.Random(seed)
     prompt_rng = random.Random(seed + 1)   # separate, so prompts do not shift the other numbers
     doc_rng = random.Random(seed + 2)      # likewise for the doc-qa route
-    counter = [0]
+    chat_rng = random.Random(seed + 3)     # and for account-chat
+    counter, chats = [0], [0]
     rows: list[dict] = []
     for offset in range(DAYS):
         day = START + timedelta(days=offset)
         rows += _support_day(rng, day, counter) + _triage_day(rng, day, prompt_rng) + _digest_day(rng, day)
-        rows += _doc_qa_day(doc_rng, day, offset)
+        rows += _doc_qa_day(doc_rng, day, offset) + _chat_day(chat_rng, day, chats)
     for row in rows:
         row["labels"] = {"team": TEAMS[row["route"]]}
-    return sorted(rows, key=lambda row: row["ts"])
+    rows.sort(key=lambda row: row["ts"])
+    for number, row in enumerate(rows, start=1):
+        row["request_id"] = f"{'resp' if row['model'] == SOL else 'msg'}_{number:06d}"
+    return rows
 
 
 def render_site_page(log: Path, page: Path) -> None:

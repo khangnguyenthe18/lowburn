@@ -49,8 +49,11 @@ snake_case or camelCase) or flat columns
 cache_write_long_tokens, output_tokens` (and `reasoning_tokens`, the part of `output_tokens`
 spent thinking). Optional fields: `ts`, `provider`, `route`, `task_id`,
 `task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
-`tenant_id`), `batch`, `speed`, `inference_geo`, `requests`, the prompt (below), how the
-response ended, and labels.
+`tenant_id`), a request id (`request_id`, `response_id`, `responseId`, `generation_id` or `id`:
+the provider's `msg_`/`chatcmpl-`/`resp_` id or your own), `batch`, `speed`, `inference_geo`,
+`requests`, the prompt (below), how the response ended, and labels. The importers read the id
+too: OpenRouter's generation id, LiteLLM's `request_id`, Langfuse's observation id, and
+OpenTelemetry's `gen_ai.response.id` (else the span id).
 
 How a response ended is read from `stop_reason` (Anthropic), `finish_reason` or
 `choices[].finish_reason` (OpenAI Chat), `status` with `incomplete_details.reason` (OpenAI
@@ -121,7 +124,11 @@ source. Reports warn when the table was checked more than 60 days ago. A model w
 an announced change carries `valid_until`; records dated after it are flagged in the report.
 A model with a caching minimum (`min_cache_tokens`, set for Gemini) gets a caching estimate over
 only the per-request records at or over it; when none are, the report says caching cannot apply. A model's `smaller` names the next cheaper tier in the same line, used only for the
-right-sizing what-if (Gemini 4 models have none yet). Model names from clouds and routers are unwrapped before
+right-sizing what-if (Gemini 4 models have none yet). `newer` names a newer model in the same
+line (set for Claude: Haiku 4.5 to Haiku 5.5, Opus 4.x and 5 to Opus 5.5, and so on), and
+`newer_token_factor` how many times the tokens the same text counts as there: 1.3 from Claude
+models before Opus 4.7, since Anthropic says the tokenizer of Claude 4.7 and later produces about
+30% more tokens for the same text. Both must name priced models. Model names from clouds and routers are unwrapped before
 lookup: Bedrock IDs, inference profiles and ARNs (`us.anthropic.claude-sonnet-4-5-20250929-v1:0`),
 Vertex IDs and resource paths (`claude-opus-4-5@20251101`, `publishers/anthropic/models/...`),
 OpenRouter and LiteLLM prefixes (`anthropic/claude-sonnet-4.5`, `openrouter/...`, `bedrock/...`,
@@ -183,6 +190,18 @@ Opportunities are what-ifs and ceilings, not promises. Each row says its basis:
   context window, refused or filtered, or failed, when that is 5+ responses and 1%+ of the route's
   requests: their spend, which is paid for nothing if the app retries or discards them. A cut-off
   that was mostly reasoning is called out: the limit ran out while the model was still thinking.
+- **Cache duration** (Claude, per-request logs with task ids and times): per model and route
+  with 20+ turns that follow an earlier turn of the same task, each turn re-priced under both of
+  Anthropic's cache durations. A turn within the lifetime (5 minutes or 1 hour, restarted by every
+  read) reads the prefix the previous turn cached and writes the rest; a later turn writes the
+  whole prefix, at 1.25x input for 5 minutes or 2x for 1 hour. Listed when the other duration
+  costs 2%+ less: usually the 5-minute cache expiring while a person reads and replies, or the
+  1-hour cache bought for turns seconds apart. A free win: the duration changes no output.
+- **Newer model in the same line:** per model with a `newer` entry and 1%+ of spend, its requests
+  priced on the newer model with every token count times `newer_token_factor`, so long-context
+  thresholds are crossed where they would be. Listed only when that still costs less, with the
+  rise in total tokens at which it stops saving (more reasoning, longer answers, more turns).
+  Opus 4.6 to Opus 5.5 is not listed: 20% cheaper per token, about 30% more tokens. Needs an eval.
 - **Long loops:** per route with 10+ tasks, the tasks that made 3x the route's median calls
   (and at least 10); their spend above the median task. Needs an eval: a step cap can cut tasks
   that needed the steps.
@@ -196,7 +215,8 @@ request at the median and 95th percentile, the largest output, and the median gr
 tokens per call within a task: the evidence for a `max_tokens` cap and for history trimming),
 **cost per request** per route with 100+ single-request rows (median, p90, p99, the largest, and the
 share of spend in the costliest 1% and 10% of requests, which says whether a few requests drive the
-bill), and **unusual days**: with a week or more of dated records, days over 3 robust deviations (MAD) above
+bill), the **costliest requests** (the ten most expensive single requests with their time, request
+id, route, customer, model and tokens, to look up in your own logs), and **unusual days**: with a week or more of dated records, days over 3 robust deviations (MAD) above
 the median day and at least 1.5x it, with the route and model that spent most that day.
 With 10+ whole days it also gives the **trend** in daily spend: a Theil-Sen line (the median of
 all pairwise slopes, so one spike barely moves it) with Sen's 95% interval, called rising or
@@ -244,7 +264,8 @@ prices) so it can be compared after the raw logs are gone. `check FILES` then ra
 | Unpriced models, stale or superseded prices | warning |
 
 The output is Markdown (or `--json`); the exit status is 1 when an alert at `--fail-on` level
-(default `critical`) is present, 2 on bad input. Budgets and thresholds live in a TOML file:
+(default `critical`) is present, 2 on bad input, 3 when the check ran but a notification could not
+be delivered (alerts at `--fail-on` still give 1). Budgets and thresholds live in a TOML file:
 
 ```toml
 [budget]
@@ -279,6 +300,47 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install ./cost-profiler
           .venv/bin/cost-profiler check usage/*.jsonl --baseline baseline.json --config lowburn.toml --github
+```
+
+### Part of a log: `--since`, `--until`, `--last`
+
+`report`, `baseline` and `check` can read only part of a log, so a scheduled job can point at
+a file that keeps growing. `--since 2026-12-01 --until 2026-12-07` keeps those whole UTC days,
+both included; `--last 7` keeps the seven days ending on the newest record's day, so an export
+that arrives a day late still gives seven full days. Rows with no time cannot be placed in a
+window: they are left out, with a count on stderr. An empty window is an error (exit 2).
+
+### Notifications: `--notify slack` and `--notify webhook`
+
+`check --notify slack` posts the result to a Slack channel through an
+[incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/);
+`--notify webhook` posts the `--json` result, with `title` and `period` added, to any https
+endpoint (a chat bridge, an on-call tool, your own service). Both can be given. The URLs are
+secrets, so they are read only from the environment and never printed:
+
+| Channel | Environment variable |
+|---|---|
+| `slack` | `COST_PROFILER_SLACK_WEBHOOK` |
+| `webhook` | `COST_PROFILER_WEBHOOK_URL` |
+
+- A run posts only when an alert is at `--notify-on` level or above (default `warning`); with
+  `--notify-on always` every run posts, a quiet one as "No alerts.", which shows the job ran.
+- The Slack message has the counts, period and spend, then one line per alert at or above that
+  level, most severe first; `&`, `<` and `>` are escaped as Slack requires, and a long list is
+  cut at 3,000 characters with a count of the alerts left out.
+- A missing or non-https URL is an error before the check runs. Redirects are refused, so the
+  alerts go only to the configured host.
+- Each attempt times out after 10 seconds. Network errors, HTTP 429 and 5xx are retried 3 times
+  in all, waiting 1 s then 2 s, or as long as `Retry-After` asks (at most 30 s); other HTTP
+  errors (such as Slack's `no_service` for a removed webhook) are final. A failed delivery
+  prints the reason on stderr and exits 3, after the check output.
+
+In the GitHub Actions job above, store the webhook as a repository secret and pass it in:
+
+```yaml
+      - run: .venv/bin/cost-profiler check usage/*.jsonl --last 7 --config lowburn.toml --github --notify slack
+        env:
+          COST_PROFILER_SLACK_WEBHOOK: ${{ secrets.COST_PROFILER_SLACK_WEBHOOK }}
 ```
 
 ## Customer margin and CSV export

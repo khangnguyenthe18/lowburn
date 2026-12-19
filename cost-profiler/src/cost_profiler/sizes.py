@@ -2,6 +2,7 @@
 the largest output, and how fast the prompt grows from one call to the next within a task.
 Cost spread per route: what a request costs at the median, p90 and p99, and the share of spend
 in the costliest 1% and 10% of requests, which says whether a few requests drive the bill.
+The costliest requests themselves, with their ids, so they can be looked up in the client's logs.
 
 The output percentiles are the evidence for a max_tokens cap; growth per call shows agents
 that resend the whole history each turn. Only per-request rows count: aggregated buckets
@@ -14,6 +15,7 @@ import math
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 
 from .analyze import Profile
 from .pricing import PricedRecord
@@ -24,6 +26,8 @@ MIN_GROWTH_TASKS = 3
 MIN_TASK_CALLS = 3
 MIN_SPREAD_REQUESTS = 100     # below this a p99 is one or two requests
 ALL_ROUTES = "All routes"
+TOP_REQUESTS = 10
+MIN_COSTLY_REQUESTS = 20      # a top 10 of fewer requests than this is most of the log
 
 
 @dataclass
@@ -100,6 +104,30 @@ def cost_spread(profile: Profile) -> list[CostSpread]:
                     key=lambda route: order.get(route, len(order)))
     rows = [_spread(route, groups[route]) for route in routes]
     return rows if len(rows) == 1 and len(groups) == 1 else [_spread(ALL_ROUTES, everything), *rows]
+
+
+@dataclass
+class CostlyRequest:
+    start: datetime | None
+    request_id: str | None
+    route: str
+    customer: str | None
+    model: str
+    input_tokens: int
+    output_tokens: int
+    cost: float
+    finish: str | None
+
+
+def costliest_requests(profile: Profile, count: int = TOP_REQUESTS) -> list[CostlyRequest]:
+    """The `count` most expensive single requests, costliest first."""
+    items = [p for p in profile.priced if p.record.per_request and p.record.requests == 1]
+    if len(items) < MIN_COSTLY_REQUESTS:
+        return []
+    top = sorted(items, key=lambda p: p.cost.total, reverse=True)[:count]
+    return [CostlyRequest(p.record.start, p.record.request_id, p.record.route or NO_ROUTE, p.record.customer,
+                          p.record.model, p.record.total_input_tokens, p.record.output_tokens, p.cost.total,
+                          p.record.finish) for p in top]
 
 
 def request_sizes(profile: Profile) -> list[RouteSizes]:

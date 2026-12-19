@@ -4,6 +4,11 @@
   cost-profiler compare --before FILE ... --after FILE ...  savings statement for a change
   cost-profiler baseline FILE [FILE ...] -o baseline.json    lock a reference period
   cost-profiler check FILE ... [--baseline B] [--config C]   budgets, regressions, spikes (exit 1 on alert)
+
+report, baseline and check take --since/--until DATE or --last DAYS to read part of a log.
+check --notify slack|webhook posts the result; the URLs come from COST_PROFILER_SLACK_WEBHOOK
+and COST_PROFILER_WEBHOOK_URL. Exit status: 0 ok, 1 alerts at --fail-on, 2 bad input,
+3 the check ran but a notification could not be delivered.
 """
 
 from __future__ import annotations
@@ -26,6 +31,9 @@ from .html_report import render_html
 from .margins import DEFAULT_MAX_COST_SHARE, customer_margins, load_revenue
 from .models import InputError, UsageRecord
 from .monitor import (
+    CRITICAL,
+    INFO,
+    WARNING,
     Settings,
     exit_code,
     load_settings,
@@ -34,8 +42,12 @@ from .monitor import (
     render_check_markdown,
     run_checks,
 )
+from .notify import ALWAYS, CHANNELS, DeliveryError, notify, webhook_url
 from .pricing import PriceTable, load_price_table
 from .report import render_json, render_markdown
+from .window import Window, apply_window, make_window
+
+NOTIFY_FAILED = 3
 
 
 def _common(parser: argparse.ArgumentParser, title: str, html: bool = False) -> None:
@@ -49,6 +61,13 @@ def _common(parser: argparse.ArgumentParser, title: str, html: bool = False) -> 
         output.add_argument("--html", action="store_true",
                             help="emit one self-contained HTML page with charts instead of Markdown")
     parser.add_argument("-o", "--output", type=Path, help="write to this file instead of stdout")
+
+
+def _window_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--since", metavar="DATE", help="only records on or after this UTC day (YYYY-MM-DD)")
+    parser.add_argument("--until", metavar="DATE", help="only records on or before this UTC day (YYYY-MM-DD)")
+    parser.add_argument("--last", type=int, metavar="DAYS",
+                        help="only the last DAYS days, ending on the newest record's day")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -69,6 +88,7 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument("--csv-dir", type=Path, help="also write the tables as CSV files into this folder")
     report.add_argument("--group-by", action="append", default=[], metavar="LABEL",
                         help="add a spend breakdown by this label (feature, team, env ...); repeatable")
+    _window_options(report)
     _common(report, "LLM cost profile", html=True)
 
     comp = sub.add_parser("compare", help="compare a baseline period with a period after changes")
@@ -82,6 +102,7 @@ def _parser() -> argparse.ArgumentParser:
                       help="input format for every file (default: detect per file)")
     base.add_argument("--label", help="a name for the baseline, kept in the file")
     base.add_argument("-o", "--output", type=Path, help="write to this file instead of stdout")
+    _window_options(base)
 
     check = sub.add_parser("check", help="check a period against budgets and a baseline; exit 1 on alerts")
     check.add_argument("files", nargs="+", type=Path, help="usage exports or request logs to check")
@@ -95,21 +116,36 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--github", action="store_true",
                        help="for GitHub Actions: print alerts as annotations and append the Markdown "
                             "report to the job summary ($GITHUB_STEP_SUMMARY)")
+    check.add_argument("--notify", action="append", default=[], choices=tuple(CHANNELS),
+                       help="post the result to Slack (URL in $COST_PROFILER_SLACK_WEBHOOK) or as JSON to a "
+                            "webhook ($COST_PROFILER_WEBHOOK_URL); repeatable")
+    check.add_argument("--notify-on", choices=(CRITICAL, WARNING, INFO, ALWAYS), default=WARNING,
+                       help="lowest alert level that triggers a notification; 'always' posts every run "
+                            "(default: warning)")
+    _window_options(check)
     _common(check, "Cost check")
     return parser
 
 
-def _load(paths: list[Path], fmt: str) -> list[UsageRecord]:
+def _window(args: argparse.Namespace) -> Window:
+    return make_window(getattr(args, "since", None), getattr(args, "until", None), getattr(args, "last", None))
+
+
+def _load(paths: list[Path], fmt: str, window: Window | None = None) -> list[UsageRecord]:
     records: list[UsageRecord] = []
     for path in paths:
         records.extend(load_file(path, fmt))
     if not records:
         raise InputError("no usage rows found in the input files")
+    if window is not None and window.active:
+        records, undated = apply_window(records, window)
+        if undated:
+            print(f"left out {undated:,} rows with no time: they cannot be placed in the window", file=sys.stderr)
     return records
 
 
-def _profile(paths: list[Path], fmt: str, table: PriceTable) -> Profile:
-    return build_profile(_load(paths, fmt), table)
+def _profile(paths: list[Path], fmt: str, table: PriceTable, window: Window | None = None) -> Profile:
+    return build_profile(_load(paths, fmt, window), table)
 
 
 def _reprice_pairs(values: list[str]) -> dict[str, str]:
@@ -130,7 +166,7 @@ def run_report(args: argparse.Namespace) -> str:
     if not 0 < args.max_cost_share:
         raise InputError("--max-cost-share must be a positive fraction, like 0.3")
     revenue = load_revenue(args.revenue) if args.revenue else None
-    profile = _profile(args.files, args.format, load_price_table(args.pricing))
+    profile = _profile(args.files, args.format, load_price_table(args.pricing), _window(args))
     findings = find_opportunities(profile, assumptions)
     margins = customer_margins(profile, revenue, args.max_cost_share) if revenue is not None else None
     if revenue is not None and margins is None:
@@ -158,7 +194,7 @@ def run_compare(args: argparse.Namespace) -> str:
 
 
 def run_baseline(args: argparse.Namespace) -> str:
-    records = _load(args.files, args.format)
+    records = _load(args.files, args.format, _window(args))
     return render_baseline(records, [path.name for path in args.files], label=args.label)
 
 
@@ -179,16 +215,27 @@ def run_check(args: argparse.Namespace) -> tuple[str, int]:
     if args.github and (args.json or args.output):
         raise InputError("--github prints annotations to stdout; leave out --json and -o")
     settings = _settings(args)
+    channels = list(dict.fromkeys(args.notify))
+    for channel in channels:
+        webhook_url(CHANNELS[channel])   # a missing or non-https URL fails before the check, every run
     table = load_price_table(args.pricing)
-    current = _profile(args.files, args.format, table)
+    current = _profile(args.files, args.format, table, _window(args))
     baseline = _profile(args.baseline, args.format, table) if args.baseline else None
     alerts, _ = run_checks(current, settings, baseline, today=date.today())
+    code = exit_code(alerts, args.fail_on)
+    for channel in channels:
+        try:
+            if notify(channel, current, alerts, args.title, args.notify_on):
+                print(f"sent the result to {channel}", file=sys.stderr)
+        except DeliveryError as exc:
+            print(f"error: could not send the result to {channel}: {exc}", file=sys.stderr)
+            code = code or NOTIFY_FAILED
     if args.github:
         _append_job_summary(render_check_markdown(current, alerts, title=args.title))
-        return render_check_github(alerts, title=args.title), exit_code(alerts, args.fail_on)
+        return render_check_github(alerts, title=args.title), code
     output = (render_check_json(current, alerts) if args.json
               else render_check_markdown(current, alerts, title=args.title))
-    return output, exit_code(alerts, args.fail_on)
+    return output, code
 
 
 def _append_job_summary(markdown: str) -> None:

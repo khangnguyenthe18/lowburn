@@ -25,7 +25,7 @@ from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
 from ..prompts import prompt_fields
-from .request_log import _json_rows, _time, parse_bool, scalar_labels
+from .request_log import _json_rows, _time, parse_bool, request_id_of, scalar_labels
 
 _PROVIDERS = {"gemini": "google", "vertex_ai": "google", "vertex_ai_beta": "google",
               "anthropic": "anthropic", "openai": "openai", "azure": "azure"}
@@ -118,6 +118,7 @@ def row_record(row: dict) -> UsageRecord | None:
         task_success=parse_bool(custom.get("task_success")),
         labels=scalar_labels({k: v for k, v in custom.items() if k not in ("route", "task_id", "task_success")}),
         customer=str(row["end_user"]) if row.get("end_user") else None,
+        request_id=request_id_of(row, ("request_id",)),
         reported_usd=_spend(row.get("spend")),
         **_prompt(row),
     )

@@ -20,10 +20,11 @@ from .analyze import (DaySpend, Profile, Stats, Trend, daily_spend, reported_cos
 from .findings import FREE, Finding
 from .margins import MarginSummary, customers_text
 from .report import (SIZES_NOTE, TOP_CUSTOMERS, TREND_CAVEAT, _monthly, _pct, _period_text, _tokens, _usd,
-                     SPREAD_HEADERS, SPREAD_NOTE, TASK_ROUTE_HEADERS, growth_text, reported_text, spread_rows,
+                     COSTLY_HEADERS, COSTLY_INTRO, SPREAD_HEADERS, SPREAD_NOTE, TASK_ROUTE_HEADERS, costly_rows,
+                     growth_text, reported_text, spread_rows,
                      task_route_rows, trend_text)
 from .pricing import stale_price_note
-from .sizes import cost_spread, request_sizes
+from .sizes import costliest_requests, cost_spread, request_sizes
 
 FONT_LINK = ('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
              'family=IBM+Plex+Sans+Condensed:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;display=swap">')
@@ -74,6 +75,7 @@ table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant
 th, td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
 th { font-weight: 600; color: var(--ink-2); border-bottom-color: var(--ink); }
 th:first-child, td:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 9rem; }
+th.text, td.text { text-align: left; }
 ol.opps { list-style: none; counter-reset: opp; padding: 0; margin: 0; }
 ol.opps li { counter-increment: opp; display: grid; grid-template-columns: 2.25rem 1fr auto; gap: 0.25rem 1rem;
              padding: 1rem 0; border-top: 1px solid var(--rule); }
@@ -211,9 +213,13 @@ def _daily_chart(daily: dict[date, float], spikes: list[DaySpend], trend: Trend 
             f'aria-label="Spend per day, {len(daily)} days">{axis}{"".join(marks)}{trend_mark}</svg>{legend}</figure>')
 
 
-def _table(head: list[str], rows: list[list[str]]) -> str:
-    header = "".join(f"<th scope=\"col\">{_e(h)}</th>" for h in head)
-    body = "".join("<tr>" + "".join(f"<td>{_e(cell)}</td>" for cell in row) + "</tr>" for row in rows)
+def _table(head: list[str], rows: list[list[str]], text: frozenset[int] = frozenset()) -> str:
+    """Numbers align right; the first column and the columns in `text` hold words and align left."""
+    def cls(index: int) -> str:
+        return ' class="text"' if index in text else ""
+    header = "".join(f"<th scope=\"col\"{cls(i)}>{_e(h)}</th>" for i, h in enumerate(head))
+    body = "".join("<tr>" + "".join(f"<td{cls(i)}>{_e(cell)}</td>" for i, cell in enumerate(row)) + "</tr>"
+                   for row in rows)
     return f'<div class="scroll"><table><thead><tr>{header}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
@@ -374,6 +380,14 @@ def _spread(profile: Profile) -> str:
             f"{_table(SPREAD_HEADERS, spread_rows(rows))}<ul class=\"notes\"><li>{_e(SPREAD_NOTE)}</li></ul></section>")
 
 
+def _costly(profile: Profile) -> str:
+    rows = costliest_requests(profile)
+    if not rows:
+        return ""
+    return (f"<section><h2>Costliest requests</h2><p>{_e(COSTLY_INTRO)}</p>"
+            f"{_table(COSTLY_HEADERS, costly_rows(rows), frozenset({1, 2, 3, 4, 8}))}</section>")
+
+
 def _notes(profile: Profile) -> str:
     table = profile.price_table
     notes = [f"Prices: list prices checked {table.verified_on.isoformat()} ({', '.join(table.sources)}). "
@@ -420,6 +434,7 @@ def render_html(profile: Profile, findings: list[Finding], title: str = "LLM cos
         _tasks(profile),
         _sizes(profile),
         _spread(profile),
+        _costly(profile),
         _notes(profile),
     ]
     return (

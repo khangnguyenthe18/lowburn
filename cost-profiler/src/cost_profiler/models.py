@@ -55,6 +55,9 @@ class UsageRecord(BaseModel):
     task_success: bool | None = None
     # The end customer, user or tenant the request served, for unit cost per customer.
     customer: str | None = None
+    # The provider's or the app's id for this request (msg_..., chatcmpl-..., gen-...), so the
+    # costliest requests can be looked up in the client's own logs.
+    request_id: str | None = None
     # Prompt fingerprint (see prompts.py): size in UTF-8 bytes and one hash per block. No text.
     prompt_bytes: NonNegativeInt | None = None
     prompt_blocks: tuple[str, ...] = ()

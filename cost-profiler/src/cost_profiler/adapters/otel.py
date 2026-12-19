@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from ..models import InputError, UsageRecord
 from ..finish import worst
 from ..prompts import prompt_fields
+from .request_log import request_id_of
 
 INFERENCE_OPERATIONS = {"chat", "text_completion", "generate_content"}
 _PROVIDERS = {"gcp.gemini": "google", "gcp.vertex_ai": "google", "gcp.gen_ai": "google",
@@ -118,6 +119,8 @@ def span_record(span: dict, resource: dict[str, Any]) -> UsageRecord | None:
         route=str(route) if route else None,
         task_id=span.get("traceId") or None,
         customer=str(customer) if customer else None,
+        request_id=request_id_of({"response": attrs.get("gen_ai.response.id"), "span": span.get("spanId")},
+                                 ("response", "span")),
         finish=_finish(attrs.get("gen_ai.response.finish_reasons")),
         labels={k: str(v) for k, v in resource.items() if isinstance(v, (str, int, float, bool))},
         # Opt-in content attributes; absent unless the app records prompts.

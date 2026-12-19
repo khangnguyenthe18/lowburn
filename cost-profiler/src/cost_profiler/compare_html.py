@@ -139,7 +139,7 @@ def _drivers(sc: SpendChange | None) -> str:
         return ""
     head = [f"Requests {sc.basis}" if h == "Requests" else h for h in DRIVER_HEADERS]
     return (f"<section><h2>What changed spend</h2><p>{_e(spend_change_summary(sc))}</p>{_driver_chart(sc)}"
-            f'{_table(head, driver_rows(sc))}<ul class="notes"><li>{_e(DRIVER_METHOD)}</li></ul></section>')
+            f'{_table(head, driver_rows(sc), frozenset({5, 6}))}<ul class="notes"><li>{_e(DRIVER_METHOD)}</li></ul></section>')
 
 
 def _routes(c: Comparison) -> str:

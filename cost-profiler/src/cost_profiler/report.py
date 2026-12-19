@@ -10,7 +10,7 @@ from .analyze import (DaySpend, Profile, Reported, Stats, TaskStats, Trend, repo
 from .findings import FREE, Finding
 from .margins import MarginSummary, customers_text
 from .pricing import stale_price_note
-from .sizes import CostSpread, RouteSizes, cost_spread, request_sizes
+from .sizes import CostlyRequest, CostSpread, RouteSizes, costliest_requests, cost_spread, request_sizes
 
 TOP_CUSTOMERS = 10
 
@@ -259,6 +259,25 @@ def _spread(rows: list[CostSpread]) -> list[str]:
     return lines + ["", f"- {SPREAD_NOTE}", ""]
 
 
+COSTLY_HEADERS = ["When (UTC)", "Request id", "Route", "Customer", "Model", "Input", "Output", "Cost", "Ended"]
+COSTLY_INTRO = "The most expensive single requests, to look up in your own logs by id, time and route."
+
+
+def costly_rows(rows: list[CostlyRequest]) -> list[list[str]]:
+    return [[r.start.strftime("%Y-%m-%d %H:%M:%S") if r.start else "-", r.request_id or "-", r.route,
+             r.customer or "-", r.model, f"{r.input_tokens:,}", f"{r.output_tokens:,}", _usd(r.cost),
+             r.finish or "-"] for r in rows]
+
+
+def _costly(rows: list[CostlyRequest]) -> list[str]:
+    if not rows:
+        return []
+    lines = ["## Costliest requests", "", COSTLY_INTRO, "",
+             "| " + " | ".join(COSTLY_HEADERS) + " |", "|---|---|---|---|---|---:|---:|---:|---|"]
+    lines += ["| " + " | ".join(cell.replace("|", "\\|") for cell in row) + " |" for row in costly_rows(rows)]
+    return lines + [""]
+
+
 def _tasks(profile: Profile) -> list[str]:
     tasks = profile.tasks
     if not tasks:
@@ -366,7 +385,7 @@ def render_markdown(profile: Profile, findings: list[Finding], title: str = "LLM
     for key, rows in (groups or {}).items():
         sections += [["", f"## Spend by {key}", ""], _stats_table(key[:1].upper() + key[1:], rows, profile.total.cost.total)]
     sections += [_customers(profile), _margins(margins), [""], _tasks(profile), _sizes(request_sizes(profile)),
-                 _spread(cost_spread(profile)),
+                 _spread(cost_spread(profile)), _costly(costliest_requests(profile)),
                  _unusual_days(unusual_days(profile)),
                  _findings(profile, findings), [""], _caveats(profile, findings)]
     return "\n".join(line for section in sections for line in section) + "\n"
@@ -438,6 +457,12 @@ def render_json(profile: Profile, findings: list[Finding], margins: MarginSummar
             {"route": r.route, "requests": r.requests, "p50_usd": r.p50, "p90_usd": r.p90, "p99_usd": r.p99,
              "largest_usd": r.largest, "top1_share": r.top1_share, "top10_share": r.top10_share}
             for r in cost_spread(profile)
+        ],
+        "costliest_requests": [
+            {"time": r.start.isoformat() if r.start else None, "request_id": r.request_id, "route": r.route,
+             "customer": r.customer, "model": r.model, "input_tokens": r.input_tokens,
+             "output_tokens": r.output_tokens, "cost_usd": r.cost, "finish": r.finish}
+            for r in costliest_requests(profile)
         ],
         "unusual_days": [
             {"day": d.day.isoformat(), "spend_usd": d.cost, "ratio_to_median": d.ratio_to_median,

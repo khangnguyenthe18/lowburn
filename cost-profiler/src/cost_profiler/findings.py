@@ -52,6 +52,14 @@ GROWTH_MIN_SHARE = 0.2       # carried history over this share of the route's in
 GROWTH_MIN_SPEND = 0.01      # and over this share of all spend
 GROWTH_CUT = 0.5             # what-if: carried history halved
 SMALL_MIN_REQUESTS = 20      # per-request rows a (model, route) needs for the right-sizing check
+NEWER_MIN_SHARE = 0.01       # a model needs this share of all spend before its newer model is priced
+# Cache lifetimes the provider sells (short, long), in seconds. Each cache hit restarts the
+# lifetime. Anthropic: 5 minutes and 1 hour (prompt caching docs).
+CACHE_DURATIONS = {"anthropic": (300.0, 3600.0)}
+# Models whose 5-minute cache Anthropic's cost guide shows kept warm by pre-warming requests.
+KEEP_WARM_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2")
+DURATION_MIN_TURNS = 20      # turns that follow an earlier turn of the same task, per (model, route)
+DURATION_MIN_SHARE = 0.02    # and the saving at least this share of the group's cache-side cost
 SMALL_INPUT = 8_000          # median prompt at most this many tokens
 SMALL_OUTPUT = 200           # and median answer (output minus reasoning) at most this many
 SMALL_MIN_SHARE = 0.01       # and the group at least this share of all spend
@@ -672,12 +680,20 @@ def _smallest(model: str, profile: Profile) -> str:
     return model
 
 
-def _repriced_total(items: list[PricedRecord], target: str, profile: Profile) -> float:
+_TOKEN_FIELDS = ("uncached_input_tokens", "cache_read_tokens", "cache_write_short_tokens",
+                 "cache_write_long_tokens", "output_tokens", "reasoning_tokens")
+
+
+def _repriced_total(items: list[PricedRecord], target: str, profile: Profile, factor: float = 1.0) -> float:
+    """The same records priced on `target`, every token count times `factor` (a tokenizer that
+    splits the same text finer), so long-context thresholds are crossed where they would be."""
     provider = profile.price_table.models[target].provider
     total = 0.0
     for item in items:
-        moved = price_record(item.record.model_copy(update={"model": target, "provider": provider}),
-                             profile.price_table)
+        update = {"model": target, "provider": provider}
+        if factor != 1.0:
+            update |= {name: round(getattr(item.record, name) * factor) for name in _TOKEN_FIELDS}
+        moved = price_record(item.record.model_copy(update=update), profile.price_table)
         total += moved.cost.total if moved else 0.0
     return total
 
@@ -720,6 +736,135 @@ def _smaller_model(profile: Profile) -> list[Finding]:
                    "another model tokenizes and answers differently"),
             action=(f"Run {smaller} on a sample of this route's real traffic and compare accuracy and cost per "
                     f"completed task with {model}{then}. Move the route only if the eval holds."),
+        ))
+    return findings
+
+
+def _newer_model(profile: Profile) -> list[Finding]:
+    """Models with a newer model in the same line that costs less for the same requests, after
+    allowing for a tokenizer that counts the same text as more tokens."""
+    total = profile.total.cost.total
+    groups: dict[str, list[PricedRecord]] = defaultdict(list)
+    for item in profile.priced:
+        groups[item.price_key].append(item)
+    findings = []
+    for model, items in groups.items():
+        price = profile.price_table.models[model]
+        newer = price.newer
+        spend = sum(p.cost.total for p in items)
+        if not newer or not total or spend / total < NEWER_MIN_SHARE:
+            continue
+        factor = price.newer_token_factor
+        same_tokens = _repriced_total(items, newer, profile)
+        expected = _repriced_total(items, newer, profile, factor)
+        if not same_tokens or expected >= spend:
+            continue
+        headroom = spend / same_tokens - 1
+        if factor != 1.0:
+            tokens_note = (f"with {factor:g}x the token counts: {newer}'s tokenizer counts the same text as about "
+                           f"{factor - 1:.0%} more tokens; at equal counts it would save "
+                           f"{(spend - same_tokens) / spend:.0%}")
+        else:
+            tokens_note = "at the same token counts (the same tokenizer)"
+        findings.append(Finding(
+            key=f"newer-model:{model}",
+            kind=TRADEOFF,
+            title=f"{newer}, the newer model in the same line, would cost about {(spend - expected) / spend:.0%} "
+                  f"less than {model}",
+            savings=spend - expected,
+            basis=(f"this period's {model} requests priced on {newer} at list prices, {tokens_note}. It stops "
+                   f"saving once total tokens for the same requests rise {headroom:.0%} over today's "
+                   f"(more reasoning, longer answers or more turns)"),
+            action=(f"Run your eval on {newer} with real traffic, following the provider's migration guide "
+                    "(newer Claude models think by default, take no sampling parameters and reject prefill), and "
+                    "compare cost per completed task, not per token. Move once the eval holds."),
+        ))
+    return findings
+
+
+def _session_turns(items: list[PricedRecord]) -> list[list[PricedRecord]]:
+    """Each task's dated calls in time order."""
+    tasks: dict[str, list[PricedRecord]] = defaultdict(list)
+    for item in items:
+        if item.record.task_id and item.record.start and item.record.per_request:
+            tasks[item.record.task_id].append(item)
+    return [sorted(calls, key=lambda p: p.record.start.timestamp()) for calls in tasks.values()]
+
+
+def _cached_prefix(item: PricedRecord) -> int:
+    record = item.record
+    return record.cache_read_tokens + record.cache_write_short_tokens + record.cache_write_long_tokens
+
+
+def _duration_cost(sessions: list[list[PricedRecord]], price: ModelPrice, lifetime: float, write: float) -> float:
+    """Cache-side cost of the sessions with one cache duration: a turn within `lifetime` of the
+    previous turn reads the part both cached and writes the rest; a later one writes it all.
+    First turns keep the reads they had (another task's cache) and write the rest."""
+    read = price.cache_read
+    cost = 0.0
+    for turns in sessions:
+        first = turns[0].record
+        cost += first.cache_read_tokens * read + (_cached_prefix(turns[0]) - first.cache_read_tokens) * write
+        for prev, item in zip(turns, turns[1:]):
+            prefix = _cached_prefix(item)
+            gap = item.record.start.timestamp() - prev.record.start.timestamp()
+            if gap <= lifetime:
+                reused = min(prefix, _cached_prefix(prev))
+                cost += reused * read + (prefix - reused) * write
+            else:
+                cost += prefix * write
+    return cost / 1e6
+
+
+def _cache_duration(profile: Profile) -> list[Finding]:
+    """Routes whose cache duration does not fit the pauses between turns: the 5-minute cache
+    expiring while a person reads and replies, or the 1-hour cache bought for turns seconds apart."""
+    groups: dict[tuple[str, str], list[PricedRecord]] = defaultdict(list)
+    for item in profile.priced:
+        if item.price.provider in CACHE_DURATIONS and _cached_prefix(item):
+            groups[(item.price_key, item.record.route or NO_ROUTE)].append(item)
+    findings = []
+    for (model, route), items in groups.items():
+        sessions = [turns for turns in _session_turns(items) if len(turns) > 1]
+        gaps = [b.record.start.timestamp() - a.record.start.timestamp()
+                for turns in sessions for a, b in zip(turns, turns[1:])]
+        if len(gaps) < DURATION_MIN_TURNS:
+            continue
+        price = profile.price_table.models[model]
+        short, long_ = CACHE_DURATIONS[price.provider]
+        short_cost = _duration_cost(sessions, price, short, price.cache_write_short)
+        long_cost = _duration_cost(sessions, price, long_, price.cache_write_long)
+        long_now = (sum(p.record.cache_write_long_tokens for p in items)
+                    > sum(p.record.cache_write_short_tokens for p in items))
+        current, other = (long_cost, short_cost) if long_now else (short_cost, long_cost)
+        if current - other < DURATION_MIN_SHARE * current:
+            continue
+        paused = sum(1 for g in gaps if short < g <= long_)
+        over = sum(1 for g in gaps if g > long_)
+        pauses = (f"of {len(gaps):,} turns that followed an earlier turn of the same task, {paused:,} "
+                  f"({paused / len(gaps):.0%}) came 5 minutes to an hour later and {over:,} over an hour later")
+        where = f"'{route}' on {model}"
+        if long_now:
+            title = f"{where} pays for the 1-hour cache, but its turns come within 5 minutes"
+            action = ("Drop \"ttl\": \"1h\" from this route's cache_control: 1-hour writes cost 2x the input "
+                      "price and 5-minute writes 1.25x, and each read restarts the 5-minute lifetime.")
+        else:
+            title = f"The 5-minute cache on {where} expires between turns; the 1-hour duration would cost less"
+            action = ("Set cache_control to {\"type\": \"ephemeral\", \"ttl\": \"1h\"} on this route, from the "
+                      "first turn of a conversation (switching mid-conversation writes the prompt once more).")
+            if model in KEEP_WARM_MODELS:
+                action += (" When only a few turns pause, a pre-warming request that keeps the 5-minute cache "
+                           "alive can cost less still on this model: Anthropic's cost guide compares the two.")
+        findings.append(Finding(
+            key=f"cache-duration:{model}:{route}",
+            kind=FREE,
+            title=title,
+            savings=current - other,
+            basis=(f"{pauses}; each turn re-priced with both durations: within the lifetime it reads the "
+                   f"prefix the previous turn cached and writes the rest, after it writes the whole prefix "
+                   f"(1.25x input for 5 minutes, 2x for 1 hour, base rates); first turns of a task are "
+                   f"priced the same under both"),
+            action=action,
         ))
     return findings
 
@@ -826,6 +971,8 @@ def find_opportunities(profile: Profile, assumptions: Assumptions | None = None)
     findings.extend(_reasoning(profile))
     findings.extend(_context_growth(profile))
     findings.extend(_smaller_model(profile))
+    findings.extend(_newer_model(profile))
+    findings.extend(_cache_duration(profile))
     findings.extend(_stopped_early(profile))
     candidates = [_repeat_calls(profile), _identical_prompts(profile), _failed_tasks(profile),
                   _dominant_model(profile)]

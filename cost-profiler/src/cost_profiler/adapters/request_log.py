@@ -3,7 +3,8 @@
 Each record needs `model` and either a raw provider `usage` object or the flat token
 columns of UsageRecord. Optional: `provider`, `ts`/`timestamp`, `route`, `task_id`,
 `task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
-`tenant_id`), `batch`, `speed`, `inference_geo`, how the response ended (`stop_reason`,
+`tenant_id`), a request id (`request_id`, `response_id`, `responseId`, `generation_id` or
+`id`: the provider's msg_/chatcmpl-/resp_ id or the app's own), `batch`, `speed`, `inference_geo`, how the response ended (`stop_reason`,
 `finish_reason`, `choices`, `status` + `incomplete_details`, or `candidates`; see finish.py),
 labels: a `labels`, `tags` or `metadata` object, or the top-level fields in LABEL_KEYS, and a
 reported cost (`usage.cost` from OpenRouter usage accounting, or `cost_usd`), compared with list
@@ -53,6 +54,8 @@ _FLAT_TOKEN_FIELDS = (
 )
 _GOOGLE_ALIASES = {"google", "gemini", "google-ai", "googleai"}
 _CUSTOMER_KEYS = ("customer", "customer_id", "user", "user_id", "end_user", "tenant", "tenant_id")
+_REQUEST_ID_KEYS = ("request_id", "response_id", "responseId", "generation_id", "id")
+MAX_ID_LENGTH = 200
 LABEL_KEYS = ("feature", "team", "env", "environment", "project", "app", "service", "workflow",
               "experiment", "variant", "version", "prompt_version", "region")
 MAX_LABELS = 50
@@ -163,6 +166,15 @@ def customer_of(row: dict) -> str | None:
     for key in _CUSTOMER_KEYS:
         if row.get(key) not in (None, ""):
             return str(row[key])
+    return None
+
+
+def request_id_of(row: dict, keys: tuple[str, ...] = _REQUEST_ID_KEYS) -> str | None:
+    """The first scalar id among `keys`, cut to MAX_ID_LENGTH characters."""
+    for key in keys:
+        value = row.get(key)
+        if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value).strip():
+            return str(value).strip()[:MAX_ID_LENGTH]
     return None
 
 
@@ -332,6 +344,7 @@ def parse_row(row: dict) -> UsageRecord:
         task_id=_text(row.get("task_id")),
         task_success=parse_bool(row.get("task_success")),
         customer=customer_of(row),
+        request_id=request_id_of(row),
         finish=from_response(row),
         labels=labels_of(row),
         reported_usd=reported_cost(row, usage),

@@ -24,7 +24,7 @@ from pydantic import ValidationError
 
 from ..finish import worst
 from ..models import InputError, UsageRecord
-from .request_log import _json_rows, _time, scalar_labels
+from .request_log import _json_rows, _time, request_id_of, scalar_labels
 
 _VENDORS = {"anthropic": "anthropic", "openai": "openai", "google": "google"}
 
@@ -92,6 +92,7 @@ def generation_record(row: dict) -> UsageRecord:
         per_request=True,
         customer=str(data["external_user"]) if data.get("external_user") else None,
         task_id=str(data["session_id"]) if data.get("session_id") else None,
+        request_id=request_id_of(data, ("id",)),
         finish=finish,
         labels=labels,
         reported_usd=reported_charge(data),
