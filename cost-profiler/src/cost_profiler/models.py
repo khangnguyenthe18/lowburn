@@ -6,7 +6,7 @@ from datetime import datetime
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, NonNegativeInt, model_validator
 
 UNKNOWN_MODEL = "(model not grouped)"
 
@@ -62,6 +62,9 @@ class UsageRecord(BaseModel):
     finish: Finish | None = None
     # Free-form dimensions for showback (feature, team, env, experiment ...), from the log.
     labels: dict[str, str] = Field(default_factory=dict)
+    # Cost the source itself reported (OpenRouter's charge, LiteLLM's spend, usage.cost), in USD.
+    # Compared with list price in the report; never used for pricing.
+    reported_usd: NonNegativeFloat | None = None
 
     @model_validator(mode="after")
     def _reasoning_within_output(self) -> UsageRecord:

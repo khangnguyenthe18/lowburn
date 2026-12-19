@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .analyze import DaySpend, Profile, Stats, Trend, spend_trend, unusual_days
+from .analyze import (DaySpend, Profile, Reported, Stats, TaskStats, Trend, reported_cost, spend_trend,
+                      tasks_by_route, unusual_days)
 from .findings import FREE, Finding
 from .margins import MarginSummary, customers_text
 from .pricing import stale_price_note
@@ -95,6 +96,33 @@ def trend_dict(trend: Trend | None) -> dict[str, Any] | None:
             "next_30_days_usd": trend.next_30_days}
 
 
+REPORTED_MATCH = 0.02   # a reported cost this close to list price "matches"
+
+
+def reported_text(reported: Reported | None) -> str | None:
+    if reported is None:
+        return None
+    difference = reported.difference
+    if difference is None:
+        verdict = "while list price is $0 for them"
+    elif abs(difference) <= REPORTED_MATCH:
+        verdict = f"within {REPORTED_MATCH:.0%} of list price"
+    else:
+        verdict = f"{abs(difference):.0%} {'above' if difference > 0 else 'below'} list price"
+    return (f"The input reports its own cost for {reported.requests:,} requests ({_pct(reported.share_of_spend)} "
+            f"of list-price spend): {_usd(reported.reported)} against {_usd(reported.list_price)} at list price, "
+            f"{verdict}. Gaps come from discounts, gateway fees, bring-your-own-key billing, tokens the export "
+            "leaves out, or price changes; totals in this report stay at list price.")
+
+
+def reported_dict(reported: Reported | None) -> dict[str, Any] | None:
+    if reported is None:
+        return None
+    return {"requests": reported.requests, "reported_usd": reported.reported,
+            "list_price_usd": reported.list_price, "share_of_spend": reported.share_of_spend,
+            "difference": reported.difference}
+
+
 def _summary(profile: Profile) -> list[str]:
     total = profile.total
     period = _period_text(profile)
@@ -107,6 +135,7 @@ def _summary(profile: Profile) -> list[str]:
         f"- **Spend in period (list price):** {_usd(total.cost.total)}",
         f"- **30-day projection:** {_usd(monthly) if monthly is not None else 'n/a (under one day of data)'}",
         *_trend_line(profile),
+        *_reported_line(profile),
         f"- **Requests:** {total.requests:,} (avg {_usd(total.cost_per_request)} each)",
         f"- **Cache hit rate:** {_pct(total.cache_hit_rate)} of {_tokens(total.input_tokens)} input tokens",
         f"- **Already on batch tier:** {_pct(batch_share)} of spend",
@@ -125,6 +154,11 @@ def _summary(profile: Profile) -> list[str]:
         share = value / cost.total if cost.total else None
         lines.append(f"| {label} | {_usd(value)} | {_pct(share)} |")
     return lines
+
+
+def _reported_line(profile: Profile) -> list[str]:
+    text = reported_text(reported_cost(profile))
+    return [f"- **Reported by the source:** {text}"] if text else []
 
 
 def _trend_line(profile: Profile) -> list[str]:
@@ -218,7 +252,39 @@ def _tasks(profile: Profile) -> list[str]:
         f"- **Cost per completed task:** {_usd(tasks.cost_per_completed_task)} "
         "(all task spend, failures included, divided by successes)",
         "",
+        *_task_routes(profile),
     ]
+
+
+TASK_ROUTE_HEADERS = ["Route", "Tasks", "Succeeded", "Failed", "Cost per task", "Cost per completed task",
+                      "Share of task spend"]
+
+
+def task_route_rows(profile: Profile) -> list[list[str]]:
+    """One row per route with tasks; empty when tasks run on one route only."""
+    routes = tasks_by_route(profile)
+    if len(routes) < 2:
+        return []
+    total = sum(stats.total_cost for stats in routes.values())
+    return [[route, f"{s.tasks:,}", f"{s.succeeded:,}", f"{s.failed:,}", _usd(s.cost_per_task),
+             _usd(s.cost_per_completed_task) if s.cost_per_completed_task is not None else "n/a",
+             _pct(s.total_cost / total if total else None)] for route, s in routes.items()]
+
+
+def _task_routes(profile: Profile) -> list[str]:
+    rows = task_route_rows(profile)
+    if not rows:
+        return []
+    lines = ["Per route (a task belongs to the route that carried most of its cost):", "",
+             "| " + " | ".join(TASK_ROUTE_HEADERS) + " |", "|---|" + "---:|" * (len(TASK_ROUTE_HEADERS) - 1)]
+    return lines + ["| " + " | ".join(row) + " |" for row in rows] + [""]
+
+
+def _task_dict(tasks: TaskStats) -> dict[str, Any]:
+    return {"tasks": tasks.tasks, "succeeded": tasks.succeeded, "failed": tasks.failed,
+            "unknown": tasks.unknown, "total_cost_usd": tasks.total_cost,
+            "failed_cost_usd": tasks.failed_cost, "cost_per_task_usd": tasks.cost_per_task,
+            "cost_per_completed_task_usd": tasks.cost_per_completed_task}
 
 
 def _findings(profile: Profile, findings: list[Finding]) -> list[str]:
@@ -339,6 +405,7 @@ def render_json(profile: Profile, findings: list[Finding], margins: MarginSummar
         "by_label": {key: {k: _stats_dict(v) for k, v in rows.items()} for key, rows in (groups or {}).items()},
         "top_customer_decile_share": profile.top_customer_decile_share,
         "trend": trend_dict(spend_trend(profile)),
+        "reported_cost": reported_dict(reported_cost(profile)),
         "customer_margins": _margins_dict(margins),
         "request_sizes": [
             {"route": r.route, "requests": r.requests, "input_p50": r.input_p50, "input_p95": r.input_p95,
@@ -351,12 +418,8 @@ def render_json(profile: Profile, findings: list[Finding], margins: MarginSummar
              "top_route": d.top_route, "top_model": d.top_model}
             for d in unusual_days(profile)
         ],
-        "tasks": None if not tasks else {
-            "tasks": tasks.tasks, "succeeded": tasks.succeeded, "failed": tasks.failed,
-            "unknown": tasks.unknown, "total_cost_usd": tasks.total_cost,
-            "failed_cost_usd": tasks.failed_cost, "cost_per_task_usd": tasks.cost_per_task,
-            "cost_per_completed_task_usd": tasks.cost_per_completed_task,
-        },
+        "tasks": None if not tasks else _task_dict(tasks),
+        "tasks_by_route": {route: _task_dict(stats) for route, stats in tasks_by_route(profile).items()},
         "opportunities": [
             {"key": f.key, "kind": f.kind, "title": f.title, "period_savings_usd": f.savings,
              "basis": f.basis, "action": f.action}

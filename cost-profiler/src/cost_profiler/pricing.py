@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from importlib import resources
@@ -14,6 +15,42 @@ from .models import InputError, UsageRecord
 
 _PER_MILLION = 1_000_000
 STALE_PRICE_DAYS = 60
+
+# Gateway and cloud wrapping around a model name. Only unmistakable forms are unwrapped.
+_ROUTER_VARIANTS = ("nitro", "floor", "online", "thinking", "extended", "beta", "exacto")  # OpenRouter ":nitro"
+_BEDROCK_VERSION = re.compile(r"-v\d+(?::\d+)?$")                                          # ...-v1:0
+_BEDROCK_PREFIX = re.compile(r"^(?:(?:us|eu|apac|global|jp|au|ca|us-gov)\.)?(?:anthropic|google|openai)\.")
+_GATEWAYS = (
+    ("arn:aws:bedrock:", "Amazon Bedrock"), ("bedrock/", "Amazon Bedrock"),
+    ("vertex_ai/", "Google Vertex AI"), ("projects/", "Google Vertex AI"), ("publishers/", "Google Vertex AI"),
+    ("openrouter/", "OpenRouter"),
+)
+
+
+def canonical_model(model: str) -> str:
+    """The model name with gateway and cloud wrapping removed, for price lookup: Bedrock ARNs,
+    inference profiles and version suffixes (us.anthropic.claude-sonnet-4-5-20250929-v1:0),
+    Vertex resource paths (publishers/anthropic/models/claude-opus-4-5@20251101), router prefixes
+    (openrouter/anthropic/..., bedrock/..., vertex_ai/...), OpenRouter variants (:nitro) and
+    dotted Claude versions (anthropic/claude-sonnet-4.5). OpenRouter's :free variants are kept,
+    so they stay unpriced instead of being charged at list price."""
+    name = model.strip().lower().rsplit("/", 1)[-1]
+    head, sep, variant = name.rpartition(":")
+    if sep and variant in _ROUTER_VARIANTS:
+        name = head
+    name = _BEDROCK_PREFIX.sub("", _BEDROCK_VERSION.sub("", name))
+    return name.replace(".", "-") if name.startswith("claude-") else name
+
+
+def gateway_of(model: str) -> str | None:
+    """The cloud or router a model name shows it went through, when the name makes that plain."""
+    name = model.strip().lower()
+    for prefix, gateway in _GATEWAYS:
+        if name.startswith(prefix):
+            return gateway
+    if _BEDROCK_PREFIX.match(name):
+        return "Amazon Bedrock"
+    return "Google Vertex AI" if name.startswith("claude-") and "@" in name else None  # claude-...@20251101
 
 
 class TokenRates(BaseModel):
@@ -65,6 +102,13 @@ class PriceTable(BaseModel):
     models: dict[str, ModelPrice]
 
     def lookup(self, model: str) -> tuple[str, ModelPrice] | None:
+        """The ID as given, then with gateway wrapping removed (canonical_model)."""
+        found = self._match(model)
+        if found is None and (canonical := canonical_model(model)) != model:
+            found = self._match(canonical)
+        return found
+
+    def _match(self, model: str) -> tuple[str, ModelPrice] | None:
         """Exact match first, then the longest key that prefixes the ID at a '-' or '@'
         boundary, so date-suffixed IDs (claude-haiku-4-5-20251001) resolve."""
         if model in self.models:

@@ -5,7 +5,9 @@ columns of UsageRecord. Optional: `provider`, `ts`/`timestamp`, `route`, `task_i
 `task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
 `tenant_id`), `batch`, `speed`, `inference_geo`, how the response ended (`stop_reason`,
 `finish_reason`, `choices`, `status` + `incomplete_details`, or `candidates`; see finish.py),
-and labels: a `labels`, `tags` or `metadata` object, or the top-level fields in LABEL_KEYS.
+labels: a `labels`, `tags` or `metadata` object, or the top-level fields in LABEL_KEYS, and a
+reported cost (`usage.cost` from OpenRouter usage accounting, or `cost_usd`), compared with list
+price but never used for pricing. OpenRouter chat responses use the OpenAI Chat usage shape.
 
 Raw usage shapes understood:
   Anthropic Messages:   input_tokens (uncached), cache_creation_input_tokens,
@@ -270,6 +272,29 @@ def _prompt(row: dict) -> dict:
     return prompt_fields(system, body, logged_fingerprint=row.get("prompt_fp"))
 
 
+def money(value: Any) -> float | None:
+    """A non-negative USD amount from a number or numeric string, else None."""
+    if isinstance(value, bool) or value in (None, ""):
+        return None
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return None
+    return amount if amount >= 0 else None
+
+
+def reported_cost(row: dict, usage: dict | None) -> float | None:
+    """Cost the log reports: usage.cost (OpenRouter usage accounting, plus
+    cost_details.upstream_inference_cost when the caller's own key was used), else cost_usd."""
+    if usage and money(usage.get("cost")) is not None:
+        cost = money(usage["cost"])
+        if usage.get("is_byok") is True:
+            upstream = money((usage.get("cost_details") or {}).get("upstream_inference_cost"))
+            return None if upstream is None else cost + upstream
+        return cost
+    return money(row.get("cost_usd"))
+
+
 def parse_row(row: dict) -> UsageRecord:
     if not isinstance(row, dict):
         raise TypeError("each record must be a JSON object")
@@ -309,6 +334,7 @@ def parse_row(row: dict) -> UsageRecord:
         customer=customer_of(row),
         finish=from_response(row),
         labels=labels_of(row),
+        reported_usd=reported_cost(row, usage),
         **tokens,
         **_prompt(row),
     )

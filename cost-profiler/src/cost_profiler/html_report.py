@@ -15,11 +15,12 @@ from datetime import date
 from html import escape
 from typing import Any
 
-from .analyze import DaySpend, Profile, Stats, Trend, daily_spend, spend_trend, trend_values, unusual_days
+from .analyze import (DaySpend, Profile, Stats, Trend, daily_spend, reported_cost, spend_trend, trend_values,
+                      unusual_days)
 from .findings import FREE, Finding
 from .margins import MarginSummary, customers_text
 from .report import (SIZES_NOTE, TOP_CUSTOMERS, TREND_CAVEAT, _monthly, _pct, _period_text, _tokens, _usd,
-                     growth_text, trend_text)
+                     TASK_ROUTE_HEADERS, growth_text, reported_text, task_route_rows, trend_text)
 from .pricing import stale_price_note
 from .sizes import request_sizes
 
@@ -41,7 +42,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.
 h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.15; margin: 0; }
 h1 { font-size: clamp(2rem, 5vw, 2.75rem); }
 h2 { font-size: 1.5rem; margin-bottom: 0.75rem; }
-h3 { font-size: 1.1rem; }
+h3 { font-size: 1.1rem; margin: 1.75rem 0 0.4rem; }
 p { margin: 0 0 0.75rem; max-width: 70ch; }
 a { color: var(--blue); }
 .meta { color: var(--ink-2); margin-top: 0.5rem; }
@@ -237,6 +238,11 @@ def _figures(profile: Profile) -> str:
     return f'<dl class="figures">{cells}</dl>'
 
 
+def _reported(profile: Profile) -> str:
+    text = reported_text(reported_cost(profile))
+    return f"<p>{_e(text)}</p>" if text else ""
+
+
 def _components(profile: Profile) -> str:
     cost = profile.total.cost
     parts = [("Uncached input", cost.uncached_input), ("Cache writes", cost.cache_write),
@@ -336,8 +342,11 @@ def _tasks(profile: Profile) -> str:
     rows = [["Tasks", f"{tasks.tasks:,}"], ["Succeeded", f"{tasks.succeeded:,}"], ["Failed", f"{tasks.failed:,}"],
             ["Without an outcome", f"{tasks.unknown:,}"], ["Cost per task", _usd(tasks.cost_per_task)],
             ["Cost per completed task", _usd(tasks.cost_per_completed_task)]]
+    route_rows = task_route_rows(profile)
+    per_route = (f"<h3>Per route</h3><p>A task belongs to the route that carried most of its cost.</p>"
+                 f"{_table(TASK_ROUTE_HEADERS, route_rows)}") if route_rows else ""
     return ("<section><h2>Cost per task</h2><p>Cost per completed task is all task spend, failures included, "
-            f"divided by the tasks that succeeded.</p>{_table(['Measure', 'Value'], rows)}</section>")
+            f"divided by the tasks that succeeded.</p>{_table(['Measure', 'Value'], rows)}{per_route}</section>")
 
 
 def _sizes(profile: Profile) -> str:
@@ -385,7 +394,7 @@ def render_html(profile: Profile, findings: list[Finding], title: str = "LLM cos
     notice_box = f'<p class="notice">{_e(notice)}</p>' if notice else ""
     body = [
         f'<header>{home_link}<h1>{_e(title)}</h1><p class="meta">{_e(_period_text(profile))}</p>{notice_box}</header>',
-        f"<section><h2>Summary</h2>{_figures(profile)}</section>",
+        f"<section><h2>Summary</h2>{_figures(profile)}{_reported(profile)}</section>",
         _opportunities(profile, findings),
         f"<section>{_components(profile)}</section>",
         _daily(profile),

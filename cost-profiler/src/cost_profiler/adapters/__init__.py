@@ -8,14 +8,16 @@ from typing import Any
 
 from .. import baseline
 from ..models import InputError, UsageRecord
-from . import anthropic_usage, langfuse, litellm, openai_usage, otel, request_log
+from . import anthropic_usage, langfuse, litellm, openai_usage, openrouter, otel, request_log
 
-FORMATS = ("auto", "anthropic-usage", "openai-usage", "requests", "otel", "litellm", "langfuse", "baseline")
+FORMATS = ("auto", "anthropic-usage", "openai-usage", "requests", "otel", "litellm", "langfuse", "openrouter",
+           "baseline")
 _LINE_LOADERS = {
     "requests": request_log.load,
     "otel": otel.load,
     "litellm": litellm.load,
     "langfuse": langfuse.load,
+    "openrouter": openrouter.load,
     "baseline": baseline.load,
 }
 
@@ -37,6 +39,8 @@ def _row_format(row: Any) -> str | None:
         return "litellm"
     if langfuse.is_observation(row):
         return "langfuse"
+    if openrouter.is_generation(row):
+        return "openrouter"
     return None
 
 
@@ -62,6 +66,8 @@ def detect_format(path: Path, text: str) -> str:
         return _row_format(doc) or "requests"  # a one-line JSON Lines file
     if baseline.is_baseline(doc):
         return "baseline"
+    if openrouter.is_generation(doc) or (isinstance(doc, list) and doc and openrouter.is_generation(doc[0])):
+        return "openrouter"
     if otel.is_otlp(doc):
         return "otel"
     if isinstance(doc, list) and doc and litellm.is_spend_log_row(doc[0]):

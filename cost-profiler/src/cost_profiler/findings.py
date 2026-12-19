@@ -454,7 +454,7 @@ def _volatile_prefix(profile: Profile) -> list[Finding]:
     keeps the provider from caching a large repeated part."""
     groups: dict[tuple[str, str | None], list[PricedRecord]] = defaultdict(list)
     for item in _fingerprinted(profile):
-        groups[(item.record.model, item.record.route)].append(item)
+        groups[(item.price_key, item.record.route)].append(item)
     findings = []
     for (model, route), items in groups.items():
         price = profile.price_table.models.get(model)

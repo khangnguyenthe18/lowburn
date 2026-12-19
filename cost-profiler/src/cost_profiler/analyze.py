@@ -9,13 +9,14 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from .models import InputError, UsageRecord
-from .pricing import CostBreakdown, PricedRecord, PriceTable, price_record
+from .pricing import CostBreakdown, PricedRecord, PriceTable, gateway_of, price_record
 
 DAYS_PER_MONTH = 30.0
 MIN_DAYS_FOR_SPIKES = 7
 SPIKE_MAD_SCALE = 3.0     # robust z-score threshold, using MAD scaled to a standard deviation
 SPIKE_MIN_RATIO = 1.5     # and at least this many times the median day
 MAD_TO_SD = 1.4826
+CUSTOMER_SPIKE_MIN_SHARE = 0.25   # a customer's excess over their median day, as a share of the median total day
 TREND_MIN_DAYS = 10       # whole days a trend needs, after dropping the first and last days
 TREND_Z = 1.96
 
@@ -134,6 +135,31 @@ class Profile:
 NO_LABEL = "(none)"
 
 
+@dataclass
+class Reported:
+    """The cost the input itself reported, beside list price for the same priced rows."""
+
+    requests: int
+    reported: float
+    list_price: float
+    share_of_spend: float   # those rows' share of list-price spend
+
+    @property
+    def difference(self) -> float | None:
+        return self.reported / self.list_price - 1 if self.list_price else None
+
+
+def reported_cost(profile: Profile) -> Reported | None:
+    items = [item for item in profile.priced if item.record.reported_usd is not None]
+    if not items:
+        return None
+    listed = sum(item.cost.total for item in items)
+    total = profile.total.cost.total
+    return Reported(requests=sum(item.record.requests for item in items),
+                    reported=sum(item.record.reported_usd for item in items),
+                    list_price=listed, share_of_spend=listed / total if total else 0.0)
+
+
 def by_label(profile: Profile, key: str) -> dict[str, Stats]:
     """Spend per value of one label, costliest first; records without the label go to (none).
     Raises InputError when no record carries the label, naming the labels that exist."""
@@ -185,11 +211,10 @@ def unusual_days(profile: Profile) -> list[DaySpend]:
     daily = daily_spend(profile)
     if len(daily) < MIN_DAYS_FOR_SPIKES:
         return []
-    median = statistics.median(daily.values())
-    if median <= 0:
+    rule = _spike_threshold(list(daily.values()))
+    if rule is None:
         return []
-    mad = statistics.median(abs(v - median) for v in daily.values())
-    threshold = max(median * SPIKE_MIN_RATIO, median + SPIKE_MAD_SCALE * MAD_TO_SD * mad)
+    median, threshold = rule
     spikes = []
     for day, cost in daily.items():
         if cost > threshold:
@@ -197,6 +222,70 @@ def unusual_days(profile: Profile) -> list[DaySpend]:
             spikes.append(DaySpend(day=day, cost=cost, ratio_to_median=cost / median,
                                    top_route=top_route, top_model=top_model))
     return sorted(spikes, key=lambda s: -s.cost)
+
+
+def _spike_threshold(values: list[float]) -> tuple[float, float] | None:
+    """(median, threshold) for the robust spike rule, or None when the median is zero."""
+    median = statistics.median(values)
+    if median <= 0:
+        return None
+    mad = statistics.median(abs(v - median) for v in values)
+    return median, max(median * SPIKE_MIN_RATIO, median + SPIKE_MAD_SCALE * MAD_TO_SD * mad)
+
+
+@dataclass
+class CustomerSpike:
+    customer: str
+    day: date
+    cost: float
+    median: float           # the customer's median active day
+    requests: int
+    median_requests: float
+    top_route: str | None
+
+    @property
+    def ratio(self) -> float:
+        return self.cost / self.median
+
+
+def customer_spikes(profile: Profile) -> list[CustomerSpike]:
+    """Each customer's costliest day, when it is far above that customer's own typical day (the
+    unusual_days rule over the days the customer had traffic). Needs a week of active days and an
+    excess over the customer's median of at least CUSTOMER_SPIKE_MIN_SHARE of a typical day's total
+    spend, so tiny customers do not alert. Largest excess first."""
+    cost: dict[str, dict[date, float]] = defaultdict(lambda: defaultdict(float))
+    calls: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
+    routes: dict[tuple[str, date], Counter] = defaultdict(Counter)
+    for item in profile.priced:
+        record = item.record
+        if record.customer is None or record.start is None:
+            continue
+        day = record.start.date()
+        cost[record.customer][day] += item.cost.total
+        calls[record.customer][day] += record.requests
+        if record.route:
+            routes[(record.customer, day)][record.route] += item.cost.total
+    daily_total = list(daily_spend(profile).values())
+    if not daily_total:
+        return []
+    floor = statistics.median(daily_total) * CUSTOMER_SPIKE_MIN_SHARE
+    spikes = []
+    for customer, daily in cost.items():
+        if len(daily) < MIN_DAYS_FOR_SPIKES:
+            continue
+        rule = _spike_threshold(list(daily.values()))
+        if rule is None:
+            continue
+        median, threshold = rule
+        day, spent = max(daily.items(), key=lambda kv: kv[1])
+        if spent <= threshold or spent - median < floor:
+            continue
+        top = routes[(customer, day)].most_common(1)
+        spikes.append(CustomerSpike(customer=customer, day=day, cost=spent, median=median,
+                                    requests=calls[customer][day],
+                                    median_requests=statistics.median(calls[customer].values()),
+                                    top_route=top[0][0] if top else None))
+    return sorted(spikes, key=lambda s: -(s.cost - s.median))
 
 
 @dataclass
@@ -293,12 +382,32 @@ def task_outcomes(priced: list[PricedRecord]) -> dict[str, tuple[float, bool | N
     return {task_id: (cost, outcome[task_id]) for task_id, cost in cost_by_task.items()}
 
 
+NO_ROUTE = "(no route)"
+
+
+def tasks_by_route(profile: Profile) -> dict[str, TaskStats]:
+    """Task statistics per route, costliest first. A task belongs to the route that carried most
+    of its cost, so a task that calls several routes is counted once."""
+    route_cost: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for item in profile.priced:
+        if item.record.task_id is not None:
+            route_cost[item.record.task_id][item.record.route or NO_ROUTE] += item.cost.total
+    groups: dict[str, list[tuple[float, bool | None]]] = defaultdict(list)
+    for task_id, outcome in task_outcomes(profile.priced).items():
+        costs = route_cost[task_id]
+        groups[max(costs, key=costs.__getitem__)].append(outcome)
+    stats = {route: _outcome_stats(outcomes) for route, outcomes in groups.items()}
+    return dict(sorted(stats.items(), key=lambda kv: -kv[1].total_cost))
+
+
 def _task_stats(priced: list[PricedRecord]) -> TaskStats | None:
     tasks = task_outcomes(priced)
-    if not tasks:
-        return None
-    stats = TaskStats(tasks=len(tasks), total_cost=sum(cost for cost, _ in tasks.values()))
-    for cost, result in tasks.values():
+    return _outcome_stats(list(tasks.values())) if tasks else None
+
+
+def _outcome_stats(outcomes: list[tuple[float, bool | None]]) -> TaskStats:
+    stats = TaskStats(tasks=len(outcomes), total_cost=sum(cost for cost, _ in outcomes))
+    for cost, result in outcomes:
         if result is True:
             stats.succeeded += 1
         elif result is False:
@@ -309,6 +418,13 @@ def _task_stats(priced: list[PricedRecord]) -> TaskStats | None:
     return stats
 
 
+def _gateway_note(gateway: str, models: list[str]) -> str:
+    example = max(set(models), key=models.count)
+    return (f"{len(models):,} rows went through {gateway} (from model names like '{example}'). They are priced "
+            "at the model maker's list price for the same model; the cloud or router's own bill can differ "
+            "(regional endpoints, fees, commitments or discounts).")
+
+
 def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
     total = Stats()
     by_model: dict[str, Stats] = defaultdict(Stats)
@@ -317,6 +433,7 @@ def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
     unpriced: dict[str, int] = defaultdict(int)
     notes: set[str] = set()
     priced_records: list[PricedRecord] = []
+    gateways: dict[str, list[str]] = defaultdict(list)
 
     for record in records:
         priced = price_record(record, table)
@@ -325,6 +442,8 @@ def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
             continue
         priced_records.append(priced)
         notes.update(priced.notes)
+        if gateway := gateway_of(record.model) or ("OpenRouter" if record.labels.get("gateway") == "openrouter" else None):
+            gateways[gateway].append(record.model)
         total.add(priced)
         by_model[priced.price_key].add(priced)
         if record.route:
@@ -334,10 +453,11 @@ def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
         if record.priority_tier:
             notes.add("Priority Tier rows are priced at list rates; under a commitment they bill "
                       "against the commitment instead, so their cost here is overstated.")
-        if record.model.startswith("claude-haiku-5-5") and not record.per_request:
+        if priced.price_key == "claude-haiku-5-5" and not record.per_request:
             notes.add("Claude Haiku 5.5 aggregate rows are priced at the up-to-100K-token rate; "
                       "prompts over 100K tokens cost 5x more and need per-request logs to price.")
 
+    notes.update(_gateway_note(gateway, models) for gateway, models in gateways.items())
     kinds = {record.per_request for record in records}
     if kinds == {True, False}:
         notes.add("Inputs mix aggregated exports and per-request logs. If they cover the same "

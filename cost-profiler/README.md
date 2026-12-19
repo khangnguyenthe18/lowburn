@@ -1,7 +1,7 @@
 # cost-profiler
 
-Turns LLM usage exports into a cost report: where the money goes (by model, route, customer
-and day), cache hit rate, cost per completed task, request sizes, LLM cost against each
+Turns LLM usage exports into a cost report: where the money goes (by model, route, customer,
+label and day), cache hit rate, cost per completed task (overall and per route), request sizes, LLM cost against each
 customer's revenue, and savings opportunities ranked by estimated dollars. `compare` says
 whether a change saved money, with a 95% interval; `baseline` and `check` lock a reference
 period and then watch later periods against budgets and that baseline, exiting non-zero for
@@ -37,7 +37,8 @@ The format is detected per file; override with `--format`.
 | `openai-usage` | `GET /v1/organization/usage/completions`. One page or a list of pages. | Tokens by model and project, including 30-minute and 12-hour cache writes. |
 | `requests` | The app's own per-request log: `.jsonl`, a JSON array, or `.csv`. | Everything above, plus routes, customers, **cost per completed task**, and exact long-context pricing. |
 | `otel` | OpenTelemetry traces in OTLP JSON (one `{"resourceSpans": ...}` document, or the collector file exporter's JSON Lines), with the GenAI semantic conventions. | Inference spans only (`gen_ai.operation.name` chat, text_completion or generate_content); agent and tool spans are skipped so tokens are not counted twice. Trace id = task, `gen_ai.agent.name` or `service.name` = route, `enduser.id` or `user.id` = customer. |
-| `litellm` | LiteLLM proxy spend logs (`GET /spend/logs`, or rows exported one per line). | Tokens from `metadata.usage_object`; LiteLLM's own `spend` is ignored and tokens are re-priced. Response-cache hits are skipped. `end_user` = customer; route and task from `spend_logs_metadata.route` / `.task_id`, else the key alias and `session_id`. |
+| `litellm` | LiteLLM proxy spend logs (`GET /spend/logs`, or rows exported one per line). | Tokens from `metadata.usage_object`, re-priced at list price; LiteLLM's own `spend` is kept as the reported cost. Response-cache hits are skipped. `end_user` = customer; route and task from `spend_logs_metadata.route` / `.task_id`, else the key alias and `session_id`. |
+| `openrouter` | OpenRouter generation stats: the `data` object of `GET /api/v1/generation?id=...`, saved one per line, as a JSON array, or as whole responses. | The provider's own token counts (`native_tokens_*`); cache writes are not in the stats and are priced as input. `external_user` = customer, `session_id` = task, cancelled = failed; OpenRouter's charge (`total_cost`, plus `upstream_inference_cost` with your own key) is the reported cost. |
 | `baseline` | A file written by `cost-profiler baseline`. | The locked period's token counts, re-priced with the current table. |
 | `langfuse` | Langfuse observations (`GET /api/public/v2/observations` with `fields=core,basic,model,usage,trace_context`, or the blob-storage export). | `GENERATION` observations; `usage_details` buckets are summed as Langfuse stores them (non-overlapping). Trace = task, trace name = route, `userId` = customer. |
 
@@ -64,6 +65,16 @@ number and boolean values), or the top-level fields `feature`, `team`, `env`, `e
 LiteLLM `spend_logs_metadata` and Langfuse observation `metadata` become labels too.
 `report --group-by team` adds a spend breakdown by that label (repeatable); rows without it are
 grouped as `(none)`.
+
+A reported cost is the cost the input states for itself: `usage.cost` (OpenRouter usage
+accounting, plus `cost_details.upstream_inference_cost` with your own key) or `cost_usd` in a
+request log, LiteLLM's `spend`, OpenRouter's generation charge. It is never used for pricing.
+When present, the summary sets it beside list price for the same rows, so discounts, gateway
+fees or missing tokens show up as a gap.
+
+With task ids on more than one route, the cost-per-task section adds a table per route (tasks,
+successes, failures, cost per task and per completed task). A task that calls several routes
+belongs to the one that carried most of its cost.
 
 Reasoning tokens are read wherever the provider reports them: Anthropic
 `output_tokens_details.thinking_tokens`, OpenAI `completion_tokens_details.reasoning_tokens`
@@ -110,8 +121,14 @@ source. Reports warn when the table was checked more than 60 days ago. A model w
 an announced change carries `valid_until`; records dated after it are flagged in the report.
 A model with a caching minimum (`min_cache_tokens`, set for Gemini) gets a caching estimate over
 only the per-request records at or over it; when none are, the report says caching cannot apply. A model's `smaller` names the next cheaper tier in the same line, used only for the
-right-sizing what-if (Gemini 4 models have none yet). A model with no entry is reported as
-**not priced**: it is never guessed. Add or correct prices with `--pricing my_prices.json`, which has the same
+right-sizing what-if (Gemini 4 models have none yet). Model names from clouds and routers are unwrapped before
+lookup: Bedrock IDs, inference profiles and ARNs (`us.anthropic.claude-sonnet-4-5-20250929-v1:0`),
+Vertex IDs and resource paths (`claude-opus-4-5@20251101`, `publishers/anthropic/models/...`),
+OpenRouter and LiteLLM prefixes (`anthropic/claude-sonnet-4.5`, `openrouter/...`, `bedrock/...`,
+`vertex_ai/...`) and OpenRouter variants (`:nitro`). They are priced at the model maker's list
+price, and the report notes how many rows went through Bedrock, Vertex or OpenRouter, whose own
+bill can differ. OpenRouter `:free` variants and fine-tuned models stay unpriced. A model with no
+entry is reported as **not priced**: it is never guessed. Add or correct prices with `--pricing my_prices.json`, which has the same
 schema and is merged on top of the bundled table.
 
 Modeled: cache writes (Claude 5m/1h; OpenAI 30m/12h, billed from GPT-5.6 on and priced as
@@ -210,7 +227,9 @@ prices) so it can be compared after the raw logs are gone. `check FILES` then ra
 | Task success against the baseline | critical when it fell beyond the noise; warning when lower within it |
 | Route unit cost above `max_regression`; models new since the baseline | warning; info |
 | Spend rising and its trend passing the total budget's top alert level while the flat projection has not (needs 12+ calendar days) | warning |
-| Unusual days, unpriced models, stale or superseded prices | warning |
+| Unusual days, naming the customers far above their own usual day on it | warning |
+| A customer's costliest day far above their own usual day while the daily total looks normal (a week of active days; the jump must be at least a quarter of a typical day's total), with how much came from more requests and how much from costlier ones | warning |
+| Unpriced models, stale or superseded prices | warning |
 
 The output is Markdown (or `--json`); the exit status is 1 when an alert at `--fail-on` level
 (default `critical`) is present, 2 on bad input. Budgets and thresholds live in a TOML file:

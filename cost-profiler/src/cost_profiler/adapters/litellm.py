@@ -6,8 +6,8 @@ includes cached tokens), else from the row's prompt_tokens and completion_tokens
 reads (prompt_tokens_details.cached_tokens or cache_read_input_tokens) and cache writes
 (cache_creation_input_tokens or prompt_tokens_details.cache_creation_tokens) are subtracted
 from prompt_tokens, which LiteLLM documents as including both; reasoning tokens come from
-completion_tokens_details.reasoning_tokens. LiteLLM's own spend
-figure is ignored: rows are re-priced from tokens with the bundled list prices.
+completion_tokens_details.reasoning_tokens. Rows are re-priced from tokens with the bundled
+list prices; LiteLLM's own spend figure is kept as the reported cost and compared with them.
 
 Rows served from LiteLLM's response cache (cache_hit true) reached no provider and are
 skipped. Batch cost rows (call_type aretrieve_batch) are priced at the batch rate.
@@ -66,6 +66,14 @@ def _prompt(row: dict) -> dict:
     return prompt_fields(row.get("messages"))
 
 
+def _spend(value: Any) -> float | None:
+    try:
+        spend = float(value)
+    except (TypeError, ValueError):
+        return None
+    return spend if spend >= 0 else None
+
+
 def row_record(row: dict) -> UsageRecord | None:
     if parse_bool(row.get("cache_hit")) is True:
         return None
@@ -110,6 +118,7 @@ def row_record(row: dict) -> UsageRecord | None:
         task_success=parse_bool(custom.get("task_success")),
         labels=scalar_labels({k: v for k, v in custom.items() if k not in ("route", "task_id", "task_success")}),
         customer=str(row["end_user"]) if row.get("end_user") else None,
+        reported_usd=_spend(row.get("spend")),
         **_prompt(row),
     )
 

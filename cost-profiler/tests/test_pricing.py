@@ -24,7 +24,7 @@ def test_lookup_resolves_exact_and_suffixed_ids(table, model, expected):
     assert key == expected
 
 
-@pytest.mark.parametrize("model", ["mistral-large-3", "claude-opus-45", "", "anthropic.claude-opus-5-5"])
+@pytest.mark.parametrize("model", ["mistral-large-3", "claude-opus-45", "", "acme.claude-opus-5-5", "openai/gpt-4o:free"])
 def test_lookup_rejects_unknown_or_non_boundary_ids(table, model):
     assert table.lookup(model) is None
 

@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .analyze import Profile, Stats, spend_trend, unusual_days
+from .analyze import CustomerSpike, Profile, Stats, customer_spikes, spend_trend, unusual_days
 from .compare import (
     COST_UP,
     QUALITY_DROPPED,
@@ -182,10 +182,42 @@ def _regression_alerts(c: Comparison, settings: Settings) -> list[Alert]:
     return alerts
 
 
+MAX_CUSTOMER_SPIKES = 5
+CUSTOMERS_PER_SPIKE_DAY = 3
+
+
+def _customer_spike_alert(spike: CustomerSpike) -> Alert:
+    volume = spike.requests / spike.median_requests if spike.median_requests else None
+    mix = (f" ({volume:.1f}x), so cost per request was about {spike.ratio / volume:.1f}x usual" if volume else "")
+    return Alert(WARNING, "customer-spike",
+                 f"Customer '{spike.customer}' spent {_usd(spike.cost)} on {spike.day.isoformat()}, "
+                 f"{spike.ratio:.1f}x their median day ({_usd(spike.median)}), with {spike.requests:,} requests "
+                 f"against a median of {spike.median_requests:,.0f}{mix}; largest route {spike.top_route or '-'}. "
+                 "Hidden in the daily total. Check for a runaway loop, abuse, or a large legitimate job.")
+
+
+def _spike_alerts(profile: Profile) -> list[Alert]:
+    """Unusual days for total spend, naming the customers far above their own usual day; then
+    customer spikes on other days, which the total hides."""
+    days = unusual_days(profile)
+    by_day: dict[date, list[CustomerSpike]] = {}
+    for spike in customer_spikes(profile):
+        by_day.setdefault(spike.day, []).append(spike)
+    alerts = []
+    for d in days:
+        message = (f"{d.day.isoformat()} spent {_usd(d.cost)}, {d.ratio_to_median:.1f}x the median day; largest "
+                   f"route {d.top_route or '-'}, largest model {d.top_model}.")
+        drivers = by_day.pop(d.day, [])[:CUSTOMERS_PER_SPIKE_DAY]
+        if drivers:
+            message += " Customers far above their usual day: " + ", ".join(
+                f"{s.customer} ({_usd(s.cost)}, {s.ratio:.1f}x)" for s in drivers) + "."
+        alerts.append(Alert(WARNING, "spike", message))
+    hidden = sorted((s for spikes in by_day.values() for s in spikes), key=lambda s: -(s.cost - s.median))
+    return alerts + [_customer_spike_alert(s) for s in hidden[:MAX_CUSTOMER_SPIKES]]
+
+
 def _data_alerts(profile: Profile, settings: Settings, today: date) -> list[Alert]:
-    alerts = [Alert(WARNING, "spike", f"{d.day.isoformat()} spent {_usd(d.cost)}, {d.ratio_to_median:.1f}x the median "
-                                      f"day; largest route {d.top_route or '-'}, largest model {d.top_model}.")
-              for d in unusual_days(profile)]
+    alerts = _spike_alerts(profile)
     alerts += [Alert(WARNING, "pricing", f"{model} ({count:,} requests) has no price entry, so its spend is "
                                          "missing from every total. Add it with --pricing.")
                for model, count in sorted(profile.unpriced.items())]
