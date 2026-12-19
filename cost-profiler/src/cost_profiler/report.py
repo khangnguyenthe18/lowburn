@@ -265,7 +265,7 @@ def _caveats(profile: Profile, findings: list[Finding]) -> list[str]:
 
 
 def render_markdown(profile: Profile, findings: list[Finding], title: str = "LLM cost profile",
-                    margins: MarginSummary | None = None) -> str:
+                    margins: MarginSummary | None = None, groups: dict[str, dict[str, Stats]] | None = None) -> str:
     sections = [
         [f"# {title}", ""],
         _summary(profile),
@@ -277,6 +277,8 @@ def render_markdown(profile: Profile, findings: list[Finding], title: str = "LLM
             ["", "## Spend by route / workspace / project", ""],
             _stats_table("Route", profile.by_route, profile.total.cost.total),
         ]
+    for key, rows in (groups or {}).items():
+        sections += [["", f"## Spend by {key}", ""], _stats_table(key[:1].upper() + key[1:], rows, profile.total.cost.total)]
     sections += [_customers(profile), _margins(margins), [""], _tasks(profile), _sizes(request_sizes(profile)),
                  _unusual_days(unusual_days(profile)),
                  _findings(profile, findings), [""], _caveats(profile, findings)]
@@ -320,7 +322,8 @@ def _margins_dict(m: MarginSummary | None) -> dict[str, Any] | None:
     }
 
 
-def render_json(profile: Profile, findings: list[Finding], margins: MarginSummary | None = None) -> str:
+def render_json(profile: Profile, findings: list[Finding], margins: MarginSummary | None = None,
+                groups: dict[str, dict[str, Stats]] | None = None) -> str:
     tasks = profile.tasks
     doc = {
         "period": {
@@ -333,6 +336,7 @@ def render_json(profile: Profile, findings: list[Finding], margins: MarginSummar
         "by_model": {k: _stats_dict(v) for k, v in profile.by_model.items()},
         "by_route": {k: _stats_dict(v) for k, v in profile.by_route.items()},
         "by_customer": {k: _stats_dict(v) for k, v in profile.by_customer.items()},
+        "by_label": {key: {k: _stats_dict(v) for k, v in rows.items()} for key, rows in (groups or {}).items()},
         "top_customer_decile_share": profile.top_customer_decile_share,
         "trend": trend_dict(spend_trend(profile)),
         "customer_margins": _margins_dict(margins),

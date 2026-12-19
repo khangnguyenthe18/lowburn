@@ -4,9 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, NonNegativeInt, model_validator
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, model_validator
 
 UNKNOWN_MODEL = "(model not grouped)"
+
+# How a response ended, normalized across providers (see finish.py).
+Finish = Literal["complete", "truncated", "context_full", "blocked", "failed"]
 
 
 class InputError(ValueError):
@@ -53,6 +58,10 @@ class UsageRecord(BaseModel):
     # Prompt fingerprint (see prompts.py): size in UTF-8 bytes and one hash per block. No text.
     prompt_bytes: NonNegativeInt | None = None
     prompt_blocks: tuple[str, ...] = ()
+    # How the response ended, when the log says; None when unknown.
+    finish: Finish | None = None
+    # Free-form dimensions for showback (feature, team, env, experiment ...), from the log.
+    labels: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _reasoning_within_output(self) -> UsageRecord:

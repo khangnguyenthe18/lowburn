@@ -3,7 +3,9 @@
 Each record needs `model` and either a raw provider `usage` object or the flat token
 columns of UsageRecord. Optional: `provider`, `ts`/`timestamp`, `route`, `task_id`,
 `task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
-`tenant_id`), `batch`, `speed`, `inference_geo`.
+`tenant_id`), `batch`, `speed`, `inference_geo`, how the response ended (`stop_reason`,
+`finish_reason`, `choices`, `status` + `incomplete_details`, or `candidates`; see finish.py),
+and labels: a `labels`, `tags` or `metadata` object, or the top-level fields in LABEL_KEYS.
 
 Raw usage shapes understood:
   Anthropic Messages:   input_tokens (uncached), cache_creation_input_tokens,
@@ -33,6 +35,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from ..finish import from_response
 from ..models import InputError, UsageRecord
 from ..prompts import prompt_fields
 
@@ -48,6 +51,10 @@ _FLAT_TOKEN_FIELDS = (
 )
 _GOOGLE_ALIASES = {"google", "gemini", "google-ai", "googleai"}
 _CUSTOMER_KEYS = ("customer", "customer_id", "user", "user_id", "end_user", "tenant", "tenant_id")
+LABEL_KEYS = ("feature", "team", "env", "environment", "project", "app", "service", "workflow",
+              "experiment", "variant", "version", "prompt_version", "region")
+MAX_LABELS = 50
+MAX_LABEL_LENGTH = 200
 _TRUE = {"true", "1", "yes", "y", "success", "ok", "pass"}
 _FALSE = {"false", "0", "no", "n", "fail", "failed", "error"}
 
@@ -122,6 +129,32 @@ def _time(row: dict) -> datetime | None:
 
 def _text(value: Any) -> str | None:
     return None if value in (None, "") else str(value)
+
+
+def scalar_labels(source: Any) -> dict[str, str]:
+    """String, number and boolean values of a dict as labels; anything nested is skipped."""
+    if not isinstance(source, dict):
+        return {}
+    labels = {}
+    for key, value in source.items():
+        if isinstance(value, (str, int, float, bool)) and str(value).strip():
+            labels[str(key)[:MAX_LABEL_LENGTH]] = str(value)[:MAX_LABEL_LENGTH]
+        if len(labels) >= MAX_LABELS:
+            break
+    return labels
+
+
+def labels_of(row: dict) -> dict[str, str]:
+    """Labels from `metadata`, `tags` and `labels` objects (later ones win), then the
+    top-level fields in LABEL_KEYS."""
+    labels: dict[str, str] = {}
+    for key in ("metadata", "tags", "labels"):
+        value = row.get(key)
+        if isinstance(value, str) and value.strip().startswith("{"):
+            value = json.loads(value)
+        labels.update(scalar_labels(value))
+    labels.update(scalar_labels({key: row[key] for key in LABEL_KEYS if key in row}))
+    return dict(list(labels.items())[:MAX_LABELS])
 
 
 def customer_of(row: dict) -> str | None:
@@ -274,6 +307,8 @@ def parse_row(row: dict) -> UsageRecord:
         task_id=_text(row.get("task_id")),
         task_success=parse_bool(row.get("task_success")),
         customer=customer_of(row),
+        finish=from_response(row),
+        labels=labels_of(row),
         **tokens,
         **_prompt(row),
     )

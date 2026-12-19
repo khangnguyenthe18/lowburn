@@ -51,6 +51,12 @@ GROWTH_MIN_TASKS = 5
 GROWTH_MIN_SHARE = 0.2       # carried history over this share of the route's input spend
 GROWTH_MIN_SPEND = 0.01      # and over this share of all spend
 GROWTH_CUT = 0.5             # what-if: carried history halved
+SMALL_MIN_REQUESTS = 20      # per-request rows a (model, route) needs for the right-sizing check
+SMALL_INPUT = 8_000          # median prompt at most this many tokens
+SMALL_OUTPUT = 200           # and median answer (output minus reasoning) at most this many
+SMALL_MIN_SHARE = 0.01       # and the group at least this share of all spend
+STOP_MIN = 5                 # responses that ended badly before a route is flagged
+STOP_MIN_SHARE = 0.01        # and their share of the route's requests
 
 
 def _openai_billed_writes(price: ModelPrice) -> bool:
@@ -658,6 +664,116 @@ def _context_growth(profile: Profile) -> list[Finding]:
     return findings
 
 
+def _smallest(model: str, profile: Profile) -> str:
+    seen = {model}
+    while (step := profile.price_table.models[model].smaller) and step not in seen:
+        seen.add(step)
+        model = step
+    return model
+
+
+def _repriced_total(items: list[PricedRecord], target: str, profile: Profile) -> float:
+    provider = profile.price_table.models[target].provider
+    total = 0.0
+    for item in items:
+        moved = price_record(item.record.model_copy(update={"model": target, "provider": provider}),
+                             profile.price_table)
+        total += moved.cost.total if moved else 0.0
+    return total
+
+
+def _smaller_model(profile: Profile) -> list[Finding]:
+    """Routes whose calls are short in and out on a model that has a cheaper tier: the shape of
+    classification, extraction and routing, where a smaller model is most worth testing."""
+    groups: dict[tuple[str, str], list[PricedRecord]] = defaultdict(list)
+    for item in profile.priced:
+        if item.record.per_request and item.record.route:
+            groups[(item.price_key, item.record.route)].append(item)
+    total = profile.total.cost.total
+    findings = []
+    for (model, route), items in groups.items():
+        smaller = profile.price_table.models[model].smaller
+        if not smaller or len(items) < SMALL_MIN_REQUESTS or not total:
+            continue
+        spend = sum(p.cost.total for p in items)
+        output = sum(p.record.output_tokens for p in items)
+        reasoning = sum(p.record.reasoning_tokens for p in items)
+        if spend / total < SMALL_MIN_SHARE or (output and reasoning / output >= REASONING_HEAVY):
+            continue
+        prompt = statistics.median(p.record.total_input_tokens for p in items)
+        answer = statistics.median(p.record.output_tokens - p.record.reasoning_tokens for p in items)
+        if prompt > SMALL_INPUT or answer > SMALL_OUTPUT:
+            continue
+        repriced = _repriced_total(items, smaller, profile)
+        if repriced >= spend:
+            continue
+        smallest = _smallest(model, profile)
+        then = f"; if it holds, try {smallest} next" if smallest != smaller else ""
+        findings.append(Finding(
+            key=f"smaller-model:{model}:{route}",
+            kind=TRADEOFF,
+            title=(f"Route '{route}' makes short calls on {model}: the same tokens on {smaller} "
+                   f"would cost {(spend - repriced) / spend:.0%} less"),
+            savings=spend - repriced,
+            basis=(f"median {prompt:,.0f} tokens in and {answer:,.0f} out over {len(items):,} requests, the shape of "
+                   "classification, extraction and routing calls; same token counts at list prices, though "
+                   "another model tokenizes and answers differently"),
+            action=(f"Run {smaller} on a sample of this route's real traffic and compare accuracy and cost per "
+                    f"completed task with {model}{then}. Move the route only if the eval holds."),
+        ))
+    return findings
+
+
+_STOPS = {
+    "truncated": ("were cut off at the output limit",
+                  "Raise the output limit on this route (max_tokens; max_output_tokens on the OpenAI Responses "
+                  "API, maxOutputTokens on Gemini) above its longest complete answer (see Request sizes), or ask "
+                  "for a shorter answer; with a reasoning model, leave room for the reasoning or lower the effort."),
+    "context_full": ("ran out of context window",
+                     "Trim what each call carries (old turns, used tool results) or compact the history before "
+                     "it reaches the window."),
+    "blocked": ("ended in a refusal or content filter",
+                "Read those requests: if they are legitimate, reword the instructions that trip the filter; if "
+                "they are abuse, reject them before the model call."),
+    "failed": ("ended in an error or were interrupted",
+               "Check client timeouts, cancelled streams and malformed tool calls; these requests produced no "
+               "usable answer."),
+}
+
+
+def _stopped_early(profile: Profile) -> list[Finding]:
+    """Responses that ended without a usable answer, per route: paid for, then retried or thrown away."""
+    groups: dict[tuple[str, str], list[PricedRecord]] = defaultdict(list)
+    requests: dict[str, int] = defaultdict(int)
+    for item in profile.priced:
+        route = item.record.route or NO_ROUTE
+        requests[route] += item.record.requests
+        if item.record.finish in _STOPS:
+            groups[(item.record.finish, route)].append(item)
+    findings = []
+    for (finish, route), items in groups.items():
+        count = sum(p.record.requests for p in items)
+        if count < STOP_MIN or count / requests[route] < STOP_MIN_SHARE:
+            continue
+        what, action = _STOPS[finish]
+        basis = (f"spend on those responses, {count / requests[route]:.0%} of the route's requests; paid for nothing "
+                 "if the app retries or discards them, so a ceiling")
+        output = sum(p.record.output_tokens for p in items)
+        reasoning = sum(p.record.reasoning_tokens for p in items)
+        if finish == "truncated" and output and reasoning / output >= REASONING_HEAVY:
+            basis += (f"; {reasoning / output:.0%} of their output was reasoning, so the limit ran out while "
+                      "the model was still thinking")
+        findings.append(Finding(
+            key=f"stopped:{finish}:{route}",
+            kind=FREE,
+            title=f"{count:,} responses on route '{route}' {what}",
+            savings=sum(p.cost.total for p in items),
+            basis=basis,
+            action=action,
+        ))
+    return findings
+
+
 def _reprice(profile: Profile, source: str, target: str) -> Finding | None:
     """The same token counts priced on another model: a what-if, never a recommendation."""
     table = profile.price_table
@@ -709,6 +825,8 @@ def find_opportunities(profile: Profile, assumptions: Assumptions | None = None)
     findings.extend(_long_context(profile))
     findings.extend(_reasoning(profile))
     findings.extend(_context_growth(profile))
+    findings.extend(_smaller_model(profile))
+    findings.extend(_stopped_early(profile))
     candidates = [_repeat_calls(profile), _identical_prompts(profile), _failed_tasks(profile),
                   _dominant_model(profile)]
     candidates += [_reprice(profile, src, dst) for src, dst in assumptions.reprice.items()]

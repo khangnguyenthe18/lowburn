@@ -13,8 +13,12 @@ an imaginary helpdesk product with four LLM routes over 14 days:
                   with the time it was generated, in front of 8,000 tokens of fixed instructions
   doc-qa          questions about uploaded contracts on gpt-6.2-sol (OpenAI Responses usage), launched
                   on the first day and growing; prompts of 40K-330K tokens, about one in ten over the
-                  272K long-context threshold; most output is reasoning. Each document session is a
-                  task, and its outcome is the user's thumbs up or down on the last answer
+                  272K long-context threshold; most output is reasoning, and about one first answer
+                  in eight runs out of output tokens while still reasoning (status incomplete) and is
+                  asked again. Each document session is a task, and its outcome is the user's thumbs
+                  up or down on the last answer
+
+Every row carries a `team` label (support, reporting, legal) for the spend-by-team breakdown.
 
 Rows of the last two routes carry a prompt fingerprint (`prompt_fp`), as an app that does not
 log prompt text would: block hashes of the synthetic prompt, never the text.
@@ -43,6 +47,9 @@ INCIDENT_DAY = datetime(2026, 12, 2, tzinfo=UTC)
 ACCOUNTS = [f"acct-{n:02d}" for n in range(1, 31)]
 WEIGHTS = [1 / (rank ** 1.1) for rank in range(1, len(ACCOUNTS) + 1)]   # a few big accounts
 OPUS, SONNET, SOL = "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.2-sol"
+TEAMS = {"support-agent": "support", "ticket-triage": "support", "nightly-digest": "reporting", "doc-qa": "legal"}
+DOC_MAX_OUTPUT = 4_000     # max_output_tokens on doc-qa
+DOC_TRUNCATED_SHARE = 0.12
 PREFIX = 7_000          # system prompt and tool definitions
 TURN_GROWTH = 900       # each turn adds the last reply and tool results
 DIGEST_STATIC_TOKENS = 8_000
@@ -181,7 +188,13 @@ def _doc_qa_day(rng: random.Random, day: datetime, offset: int) -> list[dict]:
             question = rng.randint(300, 900)
             total_in = document + history + question
             cached, written = (0, document) if turn == 0 else (document, 0)
-            reasoning, answer = rng.randint(1_800, 4_000), rng.randint(250, 600)
+            if turn == 0 and rng.random() < DOC_TRUNCATED_SHARE:   # ran out while reasoning; asked again
+                rows.append(_openai_row(at, customer, total_in, 0, document, DOC_MAX_OUTPUT, 0))
+                rows[-1].update(task_id=session, status="incomplete",
+                                incomplete_details={"reason": "max_output_tokens"})
+                at += timedelta(seconds=rng.randint(20, 60))
+                cached, written = document, 0
+            reasoning, answer = rng.randint(1_800, 3_400), rng.randint(250, 600)
             rows.append(_openai_row(at, customer, total_in, cached, written, reasoning, answer))
             rows[-1]["task_id"] = session
             history += question + answer
@@ -210,12 +223,14 @@ def generate(seed: int = SEED) -> list[dict]:
         day = START + timedelta(days=offset)
         rows += _support_day(rng, day, counter) + _triage_day(rng, day, prompt_rng) + _digest_day(rng, day)
         rows += _doc_qa_day(doc_rng, day, offset)
+    for row in rows:
+        row["labels"] = {"team": TEAMS[row["route"]]}
     return sorted(rows, key=lambda row: row["ts"])
 
 
 def render_site_page(log: Path, page: Path) -> None:
     from cost_profiler.adapters import load_file
-    from cost_profiler.analyze import build_profile
+    from cost_profiler.analyze import build_profile, by_label
     from cost_profiler.findings import Assumptions, find_opportunities
     from cost_profiler.html_report import render_html
     from cost_profiler.margins import customer_margins, load_revenue
@@ -229,7 +244,7 @@ def render_site_page(log: Path, page: Path) -> None:
                                 description=("A sample LLM cost report on synthetic data: spend by model, route, "
                                              "customer and day, cost per completed task, and ranked savings."),
                                 canonical="https://khangnguyenthe18.github.io/lowburn/sample-report.html",
-                                margins=margins),
+                                margins=margins, groups={"team": by_label(profile, "team")}),
                     encoding="utf-8")
 
 

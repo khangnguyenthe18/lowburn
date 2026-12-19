@@ -23,6 +23,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
+from ..finish import worst
 from ..prompts import prompt_fields
 
 INFERENCE_OPERATIONS = {"chat", "text_completion", "generate_content"}
@@ -80,6 +81,11 @@ def _documents(text: str) -> list[tuple[str, dict]]:
     return docs
 
 
+def _finish(reasons: Any):
+    """gen_ai.response.finish_reasons holds one reason per choice; the worst one wins."""
+    return worst(reasons if isinstance(reasons, list) else [reasons])
+
+
 def span_record(span: dict, resource: dict[str, Any]) -> UsageRecord | None:
     attrs = _attributes(span.get("attributes"))
     if "gen_ai.usage.input_tokens" not in attrs and "gen_ai.usage.output_tokens" not in attrs:
@@ -112,6 +118,8 @@ def span_record(span: dict, resource: dict[str, Any]) -> UsageRecord | None:
         route=str(route) if route else None,
         task_id=span.get("traceId") or None,
         customer=str(customer) if customer else None,
+        finish=_finish(attrs.get("gen_ai.response.finish_reasons")),
+        labels={k: str(v) for k, v in resource.items() if isinstance(v, (str, int, float, bool))},
         # Opt-in content attributes; absent unless the app records prompts.
         **prompt_fields(attrs.get("gen_ai.system_instructions"), attrs.get("gen_ai.input.messages")),
     )

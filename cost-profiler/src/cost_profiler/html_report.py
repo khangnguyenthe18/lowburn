@@ -370,7 +370,8 @@ def _notes(profile: Profile) -> str:
 def render_html(profile: Profile, findings: list[Finding], title: str = "LLM cost profile", *,
                 notice: str | None = None, home: tuple[str, str] | None = None,
                 web_fonts: bool = False, description: str | None = None,
-                canonical: str | None = None, margins: MarginSummary | None = None) -> str:
+                canonical: str | None = None, margins: MarginSummary | None = None,
+                groups: dict[str, dict[str, Stats]] | None = None) -> str:
     """notice: a line shown in a box under the title (for example, that the data is synthetic).
     home: (href, text) for a link above the title. web_fonts: load IBM Plex from Google Fonts.
     description and canonical: the page's meta description and canonical URL, for publishing."""
@@ -390,6 +391,7 @@ def render_html(profile: Profile, findings: list[Finding], title: str = "LLM cos
         _daily(profile),
         _breakdown("Spend by model", "Model", profile.by_model, total),
         _breakdown("Spend by route, workspace or project", "Route", profile.by_route, total),
+        *[_breakdown(f"Spend by {key}", key[:1].upper() + key[1:], rows, total) for key, rows in (groups or {}).items()],
         _customers(profile),
         _margins(margins),
         _tasks(profile),

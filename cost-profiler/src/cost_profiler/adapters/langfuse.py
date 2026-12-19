@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
 from ..prompts import prompt_fields
-from .request_log import _guess_provider, _time
+from .request_log import _guess_provider, _time, scalar_labels
 
 GENERATION = "GENERATION"
 
@@ -96,6 +96,8 @@ def observation_record(obs: dict) -> UsageRecord | None:
         route=str(route) if route else None,
         task_id=_get(obs, "traceId", "trace_id") or None,
         customer=str(customer) if customer else None,
+        labels=scalar_labels({**(obs.get("metadata") if isinstance(obs.get("metadata"), dict) else {}),
+                              **({"environment": obs["environment"]} if obs.get("environment") else {})}),
         **_buckets(usage),
         **prompt_fields(obs.get("input")),
     )

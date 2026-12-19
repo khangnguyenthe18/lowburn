@@ -28,7 +28,7 @@ def _stats_row(dimension: str, name: str, stats: Stats, total: float) -> list:
 
 
 def write_csvs(directory: Path, profile: Profile, findings: list[Finding],
-               margins: MarginSummary | None = None) -> list[Path]:
+               margins: MarginSummary | None = None, groups: dict[str, dict[str, Stats]] | None = None) -> list[Path]:
     try:
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -37,8 +37,10 @@ def write_csvs(directory: Path, profile: Profile, findings: list[Finding],
     written = []
 
     rows = [_stats_row("total", "all", profile.total, total)]
-    for dimension, groups in (("model", profile.by_model), ("route", profile.by_route), ("customer", profile.by_customer)):
-        rows += [_stats_row(dimension, name, stats, total) for name, stats in groups.items()]
+    for dimension, breakdown in (("model", profile.by_model), ("route", profile.by_route), ("customer", profile.by_customer)):
+        rows += [_stats_row(dimension, name, stats, total) for name, stats in breakdown.items()]
+    for key, label_rows in (groups or {}).items():
+        rows += [_stats_row(f"label:{key}", name, stats, total) for name, stats in label_rows.items()]
     path = directory / "breakdown.csv"
     _write(path, ["dimension", "name", "spend_usd", "share_of_spend", "requests", "input_tokens",
                   "uncached_input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens",

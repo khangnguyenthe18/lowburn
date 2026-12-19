@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from .models import UsageRecord
+from .models import InputError, UsageRecord
 from .pricing import CostBreakdown, PricedRecord, PriceTable, price_record
 
 DAYS_PER_MONTH = 30.0
@@ -129,6 +129,24 @@ class Profile:
         total = sum(costs)
         top = costs[: max(1, len(costs) // 10)]
         return sum(top) / total if total else None
+
+
+NO_LABEL = "(none)"
+
+
+def by_label(profile: Profile, key: str) -> dict[str, Stats]:
+    """Spend per value of one label, costliest first; records without the label go to (none).
+    Raises InputError when no record carries the label, naming the labels that exist."""
+    groups: dict[str, Stats] = defaultdict(Stats)
+    seen: set[str] = set()
+    for item in profile.priced:
+        seen.update(item.record.labels)
+        groups[item.record.labels.get(key, NO_LABEL)].add(item)
+    if key not in seen:
+        found = ", ".join(sorted(seen)[:20]) if seen else "none"
+        raise InputError(f"--group-by {key}: no record has a label '{key}' (labels found: {found}). Labels come "
+                         "from a labels, tags or metadata object, or feature/team/env/... fields in the log.")
+    return dict(sorted(groups.items(), key=lambda kv: -kv[1].cost.total))
 
 
 @dataclass

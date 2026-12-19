@@ -48,6 +48,8 @@ class ModelPrice(TokenRates):
     # Last day these rates apply, for prices with an announced change. Records dated
     # after it are still priced here, with a note that the cost is likely understated.
     valid_until: date | None = None
+    # The next cheaper tier the provider sells in the same line, for the right-sizing what-if.
+    smaller: str | None = None
 
 
 class ProviderPrice(BaseModel):
@@ -97,17 +99,25 @@ def stale_price_note(table: PriceTable, today: date | None = None, days: int = S
             "list prices may have changed. Re-check them, or pass current rates with --pricing.")
 
 
+def _check_smaller(table: PriceTable, source: str) -> PriceTable:
+    missing = sorted(f"{key} -> {price.smaller}" for key, price in table.models.items()
+                     if price.smaller and price.smaller not in table.models)
+    if missing:
+        raise InputError(f"{source}: 'smaller' names a model with no price entry: {', '.join(missing)}")
+    return table
+
+
 def load_price_table(path: Path | None = None) -> PriceTable:
     """Load the bundled table, merged with an optional user table on top."""
     bundled = resources.files("cost_profiler").joinpath("data/pricing.json").read_text("utf-8")
     table = PriceTable.model_validate_json(bundled)
     if path is None:
-        return table
+        return _check_smaller(table, "bundled pricing.json")
     try:
         override = PriceTable.model_validate_json(path.read_text("utf-8"))
     except (OSError, ValidationError, json.JSONDecodeError) as exc:
         raise InputError(f"{path}: invalid pricing file: {exc}") from exc
-    return table.merged_with(override)
+    return _check_smaller(table.merged_with(override), str(path))
 
 
 @dataclass

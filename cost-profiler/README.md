@@ -48,7 +48,22 @@ snake_case or camelCase) or flat columns
 cache_write_long_tokens, output_tokens` (and `reasoning_tokens`, the part of `output_tokens`
 spent thinking). Optional fields: `ts`, `provider`, `route`, `task_id`,
 `task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
-`tenant_id`), `batch`, `speed`, `inference_geo`, `requests`, and the prompt (below).
+`tenant_id`), `batch`, `speed`, `inference_geo`, `requests`, the prompt (below), how the
+response ended, and labels.
+
+How a response ended is read from `stop_reason` (Anthropic), `finish_reason` or
+`choices[].finish_reason` (OpenAI Chat), `status` with `incomplete_details.reason` (OpenAI
+Responses), `candidates[].finishReason` (Gemini), or `gen_ai.response.finish_reasons`
+(OpenTelemetry), and sorted into complete, cut off at the output limit, out of context window,
+refused or filtered, and failed or interrupted.
+
+Labels are free-form dimensions for showback: a `labels`, `tags` or `metadata` object (string,
+number and boolean values), or the top-level fields `feature`, `team`, `env`, `environment`,
+`project`, `app`, `service`, `workflow`, `experiment`, `variant`, `version`, `prompt_version`,
+`region`. OpenTelemetry resource attributes (`service.name`, `deployment.environment.name`, ...),
+LiteLLM `spend_logs_metadata` and Langfuse observation `metadata` become labels too.
+`report --group-by team` adds a spend breakdown by that label (repeatable); rows without it are
+grouped as `(none)`.
 
 Reasoning tokens are read wherever the provider reports them: Anthropic
 `output_tokens_details.thinking_tokens`, OpenAI `completion_tokens_details.reasoning_tokens`
@@ -94,8 +109,9 @@ Standard) and OpenAI API (Standard tier) list prices with the date they were che
 source. Reports warn when the table was checked more than 60 days ago. A model whose price has
 an announced change carries `valid_until`; records dated after it are flagged in the report.
 A model with a caching minimum (`min_cache_tokens`, set for Gemini) gets a caching estimate over
-only the per-request records at or over it; when none are, the report says caching cannot apply. A model with no entry is reported as **not priced**: it is
-never guessed. Add or correct prices with `--pricing my_prices.json`, which has the same
+only the per-request records at or over it; when none are, the report says caching cannot apply. A model's `smaller` names the next cheaper tier in the same line, used only for the
+right-sizing what-if (Gemini 4 models have none yet). A model with no entry is reported as
+**not priced**: it is never guessed. Add or correct prices with `--pricing my_prices.json`, which has the same
 schema and is merged on top of the bundled table.
 
 Modeled: cache writes (Claude 5m/1h; OpenAI 30m/12h, billed from GPT-5.6 on and priced as
@@ -142,6 +158,14 @@ Opportunities are what-ifs and ceilings, not promises. Each row says its basis:
   task's first call (the history re-sent every turn), priced at what those tokens paid. Listed when
   that is 20%+ of the route's input spend and 1%+ of all spend; the estimate is half of it. Needs
   an eval; it overlaps the long-loop and cache-hit estimates.
+- **Short calls on a large model:** per model and route with 20+ requests, when the median prompt
+  is at most 8,000 tokens, the median answer at most 200 and reasoning under half of the output:
+  the same token counts priced on the model's next cheaper tier (`smaller` in the price table, for
+  example Opus to Sonnet, Sonnet to Haiku, gpt-6.2-sol to gpt-6.1-terra). Needs an eval.
+- **Responses that ended early:** per route, responses cut off at the output limit, out of
+  context window, refused or filtered, or failed, when that is 5+ responses and 1%+ of the route's
+  requests: their spend, which is paid for nothing if the app retries or discards them. A cut-off
+  that was mostly reasoning is called out: the limit ran out while the model was still thinking.
 - **Long loops:** per route with 10+ tasks, the tasks that made 3x the route's median calls
   (and at least 10); their spend above the median task. Needs an eval: a step cap can cut tasks
   that needed the steps.

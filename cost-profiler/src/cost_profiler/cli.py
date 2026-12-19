@@ -14,7 +14,7 @@ from datetime import date
 from pathlib import Path
 
 from .adapters import FORMATS, load_file
-from .analyze import Profile, build_profile
+from .analyze import Profile, build_profile, by_label
 from .baseline import render_baseline
 from .compare import compare
 from .compare_report import render_compare_json, render_compare_markdown
@@ -64,6 +64,8 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument("--max-cost-share", type=float, default=DEFAULT_MAX_COST_SHARE,
                         help="flag customers whose LLM cost exceeds this share of their revenue (default 0.3)")
     report.add_argument("--csv-dir", type=Path, help="also write the tables as CSV files into this folder")
+    report.add_argument("--group-by", action="append", default=[], metavar="LABEL",
+                        help="add a spend breakdown by this label (feature, team, env ...); repeatable")
     _common(report, "LLM cost profile", html=True)
 
     comp = sub.add_parser("compare", help="compare a baseline period with a period after changes")
@@ -127,14 +129,15 @@ def run_report(args: argparse.Namespace) -> str:
     margins = customer_margins(profile, revenue, args.max_cost_share) if revenue is not None else None
     if revenue is not None and margins is None:
         raise InputError("--revenue needs customer ids in the usage data (customer, user_id, end_user, ...)")
+    groups = {key: by_label(profile, key) for key in dict.fromkeys(args.group_by)}
     if args.csv_dir:
-        for path in write_csvs(args.csv_dir, profile, findings, margins):
+        for path in write_csvs(args.csv_dir, profile, findings, margins, groups):
             print(f"wrote {path}", file=sys.stderr)
     if args.json:
-        return render_json(profile, findings, margins)
+        return render_json(profile, findings, margins, groups)
     if args.html:
-        return render_html(profile, findings, title=args.title, margins=margins)
-    return render_markdown(profile, findings, title=args.title, margins=margins)
+        return render_html(profile, findings, title=args.title, margins=margins, groups=groups)
+    return render_markdown(profile, findings, title=args.title, margins=margins, groups=groups)
 
 
 def run_compare(args: argparse.Namespace) -> str:
