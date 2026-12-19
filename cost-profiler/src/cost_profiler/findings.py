@@ -14,7 +14,7 @@ from datetime import datetime
 
 from .analyze import Profile, Stats
 from .models import InputError
-from .pricing import ModelPrice, PricedRecord, price_record
+from .pricing import ModelPrice, PricedRecord, crosses_long_context, price_record, standard_rate_cost
 from .prompts import block_end, overlap, tokens
 
 FREE = "free"          # lowers cost without lowering quality
@@ -40,17 +40,38 @@ CHAINED_SHARE = 0.5          # a route where this share of tasks makes several c
 CHAINED_MIN_TASKS = 5
 MIN_IDENTICAL = 10
 MIN_IDENTICAL_SHARE = 0.01
+NO_ROUTE = "(no route)"
+REASONING_HEAVY = 0.5        # reasoning tokens over this share of output tokens
+REASONING_MIN_REQUESTS = 10
+REASONING_MIN_SHARE = 0.01   # and the reasoning cost over this share of all spend
+REASONING_CUT = 0.5          # what-if: reasoning tokens halved
+LONG_CONTEXT_NEAR = 0.25     # prompts at most this far over the threshold count as trimmable
+GROWTH_MIN_CALLS = 3         # a task needs this many calls before its history means anything
+GROWTH_MIN_TASKS = 5
+GROWTH_MIN_SHARE = 0.2       # carried history over this share of the route's input spend
+GROWTH_MIN_SPEND = 0.01      # and over this share of all spend
+GROWTH_CUT = 0.5             # what-if: carried history halved
+
+
+def _openai_billed_writes(price: ModelPrice) -> bool:
+    """GPT-5.6 and later bill cache writes above the input rate and take explicit breakpoints."""
+    return price.provider == "openai" and price.cache_write_short > price.input
+
+
+OPENAI_EXPLICIT = ("set prompt_cache_options.mode to \"explicit\" and put a prompt_cache_breakpoint at the end "
+                   "of the static content: implicit caching writes through to the end of the request, so a "
+                   "prefix followed by changing content is not reused without one")
 
 
 def _cache_action(price: ModelPrice) -> str:
     if price.provider == "openai":
         size = f"{price.min_cache_tokens:,}+" if price.min_cache_tokens else "long enough"
-        writes = ("cache writes are billed (1.25x input for 30 minutes, 2.5x for 12 hours), so pick the "
-                  "retention that matches how often the prefix repeats" if price.cache_write_short > price.input
-                  else "writes cost nothing extra")
-        return (f"OpenAI caches prompts of {size} tokens automatically, matching from the first token: keep "
-                f"instructions, tools and examples first and byte-identical, volatile content last; "
-                f"on this model {writes}.")
+        base = (f"OpenAI caches prompts of {size} tokens, matching from the first token: keep instructions, "
+                f"tools and examples first and byte-identical, volatile content last")
+        if not _openai_billed_writes(price):
+            return base + "; on this model caching is automatic and writes cost nothing extra."
+        return (base + f"; on this model {OPENAI_EXPLICIT}. Writes are billed (1.25x input for 30 minutes, "
+                "2.5x for 12 hours), so pick the retention that matches how often the prefix repeats.")
     if price.provider != "google":
         return ("Check for volatile content (timestamps, IDs, unsorted JSON, changing tool "
                 "lists) above the cache breakpoint; add a breakpoint on the static prefix.")
@@ -164,14 +185,22 @@ def _cache_writes(model: str, profile: Profile) -> Finding | None:
     premium = sum(_write_premium(p) for p in items)
     if premium <= 0:
         return None
+    price = profile.price_table.models[model]
+    if price.provider == "openai":
+        action = ("Set prompt_cache_options.mode to \"explicit\" and place prompt_cache_breakpoint only after "
+                  "content that is sent again (shared instructions, a document that gets follow-up questions): "
+                  "content after the last breakpoint is not written, and a request with no breakpoint writes "
+                  "nothing. Use 30-minute retention unless the prefix returns hours later.")
+    else:
+        action = ("Move the breakpoint to the end of the shared prefix so unique per-request "
+                  "content is not written; prefer the 5-minute TTL when requests are under 5 minutes apart.")
     return Finding(
         key=f"cache-writes:{model}",
         kind=FREE,
         title=f"Cache writes on {model} are rarely read back ({reads / writes:.2f} reads per written token)",
         savings=premium,
         basis="the write premium paid above plain input price; a ceiling",
-        action=("Move the breakpoint to the end of the shared prefix so unique per-request "
-                "content is not written; prefer the 5-minute TTL when requests are under 5 minutes apart."),
+        action=action,
     )
 
 
@@ -409,6 +438,8 @@ def _prefix_action(price: ModelPrice, repeated_tokens: int) -> str:
         return common + "; Gemini then caches it implicitly."
     if price.provider == "anthropic":
         return common + "; then put a cache breakpoint (cache_control) at its end."
+    if _openai_billed_writes(price):
+        return common + f"; then {OPENAI_EXPLICIT}."
     return common + "; the provider's prefix cache can then match it."
 
 
@@ -499,6 +530,134 @@ def _identical_prompts(profile: Profile) -> Finding | None:
     )
 
 
+def _effort_action(price: ModelPrice) -> str:
+    setting = {
+        "openai": "a lower reasoning.effort",
+        "anthropic": "a lower output_config.effort",
+        "google": "a lower thinking setting in thinkingConfig",
+    }.get(price.provider, "a lower reasoning or thinking setting")
+    return (f"Try {setting} on this route and compare success and cost per completed task on an eval "
+            "of real traffic; keep the higher setting only where it changes answers.")
+
+
+def _reasoning(profile: Profile) -> list[Finding]:
+    """(model, route) groups whose output is mostly reasoning: the thinking setting is the lever."""
+    groups: dict[tuple[str, str], list[PricedRecord]] = defaultdict(list)
+    for item in profile.priced:
+        groups[(item.price_key, item.record.route or NO_ROUTE)].append(item)
+    total = profile.total.cost.total
+    findings = []
+    for (model, route), items in groups.items():
+        output = sum(p.record.output_tokens for p in items)
+        reasoning = sum(p.record.reasoning_tokens for p in items)
+        requests = sum(p.record.requests for p in items)
+        if not output or reasoning / output < REASONING_HEAVY or requests < REASONING_MIN_REQUESTS:
+            continue
+        cost = sum(p.cost.output * p.record.reasoning_tokens / p.record.output_tokens
+                   for p in items if p.record.reasoning_tokens)
+        if not total or cost / total < REASONING_MIN_SHARE:
+            continue
+        per_request = [p for p in items if p.record.per_request and p.record.output_tokens]
+        typical = ""
+        if per_request:
+            thought = statistics.median(p.record.reasoning_tokens for p in per_request)
+            answer = statistics.median(p.record.output_tokens - p.record.reasoning_tokens for p in per_request)
+            typical = f"; the median request reasons for {thought:,.0f} tokens to write {answer:,.0f}"
+        findings.append(Finding(
+            key=f"reasoning:{model}:{route}",
+            kind=TRADEOFF,
+            title=f"Reasoning is {reasoning / output:.0%} of output on route '{route}' ({model})",
+            savings=cost * REASONING_CUT,
+            basis=(f"if reasoning tokens were halved (assumption); they are billed at the output rate and "
+                   f"cost {cost / total:.0%} of all spend{typical}"),
+            action=_effort_action(profile.price_table.models[model]),
+        ))
+    return findings
+
+
+def _long_context(profile: Profile) -> list[Finding]:
+    """Requests whose prompt went over the long-context threshold, which bills every token of the
+    request at the higher rate."""
+    over: dict[str, list[PricedRecord]] = defaultdict(list)
+    for item in profile.priced:
+        if crosses_long_context(item.record, item.price):
+            over[item.price_key].append(item)
+    findings = []
+    for model, items in over.items():
+        threshold = profile.price_table.models[model].long_context.threshold_input_tokens
+        paid = sum(p.cost.total for p in items)
+        standard = sum(standard_rate_cost(p, profile.price_table) for p in items)
+        near = [p for p in items if p.record.total_input_tokens <= threshold * (1 + LONG_CONTEXT_NEAR)]
+        near_premium = sum(p.cost.total - standard_rate_cost(p, profile.price_table) for p in near)
+        noun = "request" if len(items) == 1 else "requests"
+        findings.append(Finding(
+            key=f"long-context:{model}",
+            kind=TRADEOFF,
+            title=f"{len(items):,} {noun} on {model} went over the {threshold:,}-token long-context rate",
+            savings=near_premium if near_premium > 0 else None,
+            basis=(f"a prompt over {threshold:,} tokens bills the whole request at the higher rate; these "
+                   f"requests cost {paid / standard:.1f}x what standard rates would charge. The estimate "
+                   f"counts the {len(near):,} within {LONG_CONTEXT_NEAR:.0%} of the threshold, which would "
+                   f"need at most a fifth of the prompt cut; per-request rows only"),
+            action=("Keep prompts under the threshold: drop stale turns and used tool results, retrieve "
+                    "fewer or shorter chunks, or split a long document across calls. Check answers on an "
+                    "eval, since cutting context can remove facts the model needed."),
+        ))
+    return findings
+
+
+def _input_cost(item: PricedRecord) -> float:
+    cost = item.cost
+    return cost.uncached_input + cost.cache_read + cost.cache_write
+
+
+def _context_growth(profile: Profile) -> list[Finding]:
+    """Routes whose tasks re-send a growing history: each call's input above the task's first
+    call is history carried forward, paid again on every later call."""
+    tasks: dict[str, dict[str, list[PricedRecord]]] = defaultdict(lambda: defaultdict(list))
+    route_input: dict[str, float] = defaultdict(float)
+    for item in profile.priced:
+        record = item.record
+        if not record.per_request or not record.route:
+            continue
+        route_input[record.route] += _input_cost(item)
+        if record.task_id:
+            tasks[record.route][record.task_id].append(item)
+    total = profile.total.cost.total
+    findings = []
+    for route, by_task in tasks.items():
+        long_tasks = [_by_time(calls) for calls in by_task.values() if len(calls) >= GROWTH_MIN_CALLS]
+        if len(long_tasks) < GROWTH_MIN_TASKS or not route_input[route] or not total:
+            continue
+        carried = 0.0
+        for calls in long_tasks:
+            first = calls[0].record.total_input_tokens
+            for call in calls[1:]:
+                size = call.record.total_input_tokens
+                if size > first:
+                    carried += _input_cost(call) * (size - first) / size
+        share = carried / route_input[route]
+        if share < GROWTH_MIN_SHARE or carried / total < GROWTH_MIN_SPEND:
+            continue
+        start = statistics.median(calls[0].record.total_input_tokens for calls in long_tasks)
+        end = statistics.median(calls[-1].record.total_input_tokens for calls in long_tasks)
+        findings.append(Finding(
+            key=f"context-growth:{route}",
+            kind=TRADEOFF,
+            title=(f"Context on route '{route}' grows from ~{start:,.0f} to ~{end:,.0f} tokens within a task; "
+                   f"history carried from earlier calls is {share:.0%} of its input spend"),
+            savings=carried * GROWTH_CUT,
+            basis=(f"if the carried history were halved (assumption); history is each call's input above the "
+                   f"task's first call, priced at what those tokens paid (cache reads included), over "
+                   f"{len(long_tasks):,} tasks of {GROWTH_MIN_CALLS}+ calls; overlaps the long-loop and cache-hit estimates"),
+            action=("Drop or shorten tool results once they have been used, summarize older turns (server-side "
+                    "compaction where the provider offers it), and cap the history each call carries. Keep "
+                    "what remains append-only so the prefix cache still matches, and compare cost per "
+                    "completed task on an eval."),
+        ))
+    return findings
+
+
 def _reprice(profile: Profile, source: str, target: str) -> Finding | None:
     """The same token counts priced on another model: a what-if, never a recommendation."""
     table = profile.price_table
@@ -547,6 +706,9 @@ def find_opportunities(profile: Profile, assumptions: Assumptions | None = None)
     findings.extend(_batch(profile))
     findings.extend(_long_loops(profile))
     findings.extend(_volatile_prefix(profile))
+    findings.extend(_long_context(profile))
+    findings.extend(_reasoning(profile))
+    findings.extend(_context_growth(profile))
     candidates = [_repeat_calls(profile), _identical_prompts(profile), _failed_tasks(profile),
                   _dominant_model(profile)]
     candidates += [_reprice(profile, src, dst) for src, dst in assumptions.reprice.items()]

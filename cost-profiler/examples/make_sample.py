@@ -1,7 +1,7 @@
 """Write a synthetic request log for demos: examples/sample_requests.jsonl.
 
 Every row is made up, from a fixed seed, so the output is the same on every run. It describes
-an imaginary helpdesk product with three LLM routes over 14 days:
+an imaginary helpdesk product with four LLM routes over 14 days:
 
   support-agent   multi-turn agent on claude-opus-5-5; a 7,000-token static prefix that only
                   some tasks cache; a few calls re-sent after a parse failure; a few tasks that
@@ -11,6 +11,10 @@ an imaginary helpdesk product with three LLM routes over 14 days:
                   tickets are recurring monitoring alerts whose text is identical
   nightly-digest  one long summary per account at 02:00 UTC on claude-sonnet-5-5; its prompt opens
                   with the time it was generated, in front of 8,000 tokens of fixed instructions
+  doc-qa          questions about uploaded contracts on gpt-6.2-sol (OpenAI Responses usage), launched
+                  on the first day and growing; prompts of 40K-330K tokens, about one in ten over the
+                  272K long-context threshold; most output is reasoning. Each document session is a
+                  task, and its outcome is the user's thumbs up or down on the last answer
 
 Rows of the last two routes carry a prompt fingerprint (`prompt_fp`), as an app that does not
 log prompt text would: block hashes of the synthetic prompt, never the text.
@@ -38,7 +42,7 @@ DAYS = 14
 INCIDENT_DAY = datetime(2026, 12, 2, tzinfo=UTC)
 ACCOUNTS = [f"acct-{n:02d}" for n in range(1, 31)]
 WEIGHTS = [1 / (rank ** 1.1) for rank in range(1, len(ACCOUNTS) + 1)]   # a few big accounts
-OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
+OPUS, SONNET, SOL = "claude-opus-5-5", "claude-sonnet-5-5", "gpt-6.2-sol"
 PREFIX = 7_000          # system prompt and tool definitions
 TURN_GROWTH = 900       # each turn adds the last reply and tool results
 DIGEST_STATIC_TOKENS = 8_000
@@ -152,6 +156,41 @@ def _digest_day(rng: random.Random, day: datetime) -> list[dict]:
     return rows
 
 
+def _openai_row(at: datetime, customer: str, total_in: int, cached: int, written: int,
+                reasoning: int, answer: int) -> dict:
+    """A Responses API usage object: input_tokens includes cache reads and writes."""
+    return {"ts": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "model": SOL, "route": "doc-qa", "customer": customer,
+            "usage": {"input_tokens": total_in,
+                      "input_tokens_details": {"cached_tokens": cached, "cache_write_tokens": written},
+                      "output_tokens": reasoning + answer,
+                      "output_tokens_details": {"reasoning_tokens": reasoning}}}
+
+
+def _doc_qa_day(rng: random.Random, day: datetime, offset: int) -> list[dict]:
+    """A new feature ramping up: 3 questions on the first day, one more each day after."""
+    rows, questions = [], 3 + offset
+    while questions > 0:
+        session = f"Q{offset:02d}{questions:02d}"
+        at = day + timedelta(hours=rng.uniform(8, 20))
+        customer = rng.choices(ACCOUNTS, WEIGHTS)[0]
+        size = rng.random()
+        document = (rng.randint(275_000, 330_000) if size < 0.1 else rng.randint(180_000, 270_000)
+                    if size < 0.3 else rng.randint(40_000, 180_000))
+        history = 0
+        for turn in range(min(questions, rng.choice([1, 2, 2, 3]))):
+            question = rng.randint(300, 900)
+            total_in = document + history + question
+            cached, written = (0, document) if turn == 0 else (document, 0)
+            reasoning, answer = rng.randint(1_800, 4_000), rng.randint(250, 600)
+            rows.append(_openai_row(at, customer, total_in, cached, written, reasoning, answer))
+            rows[-1]["task_id"] = session
+            history += question + answer
+            at += timedelta(seconds=rng.randint(60, 600))
+            questions -= 1
+        rows[-1]["task_success"] = rng.random() < 0.9
+    return rows
+
+
 def revenue_rows() -> list[tuple[str, int]]:
     """Made-up monthly plans: one enterprise account, a few teams, many small plans, and six
     free accounts that have no revenue row at all."""
@@ -164,11 +203,13 @@ def revenue_rows() -> list[tuple[str, int]]:
 def generate(seed: int = SEED) -> list[dict]:
     rng = random.Random(seed)
     prompt_rng = random.Random(seed + 1)   # separate, so prompts do not shift the other numbers
+    doc_rng = random.Random(seed + 2)      # likewise for the doc-qa route
     counter = [0]
     rows: list[dict] = []
     for offset in range(DAYS):
         day = START + timedelta(days=offset)
         rows += _support_day(rng, day, counter) + _triage_day(rng, day, prompt_rng) + _digest_day(rng, day)
+        rows += _doc_qa_day(doc_rng, day, offset)
     return sorted(rows, key=lambda row: row["ts"])
 
 

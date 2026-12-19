@@ -5,7 +5,8 @@ Tokens come from metadata.usage_object when present (OpenAI-shaped, so prompt_to
 includes cached tokens), else from the row's prompt_tokens and completion_tokens. Cache
 reads (prompt_tokens_details.cached_tokens or cache_read_input_tokens) and cache writes
 (cache_creation_input_tokens or prompt_tokens_details.cache_creation_tokens) are subtracted
-from prompt_tokens, which LiteLLM documents as including both. LiteLLM's own spend
+from prompt_tokens, which LiteLLM documents as including both; reasoning tokens come from
+completion_tokens_details.reasoning_tokens. LiteLLM's own spend
 figure is ignored: rows are re-priced from tokens with the bundled list prices.
 
 Rows served from LiteLLM's response cache (cache_hit true) reached no provider and are
@@ -75,6 +76,8 @@ def row_record(row: dict) -> UsageRecord | None:
     cache_read = _int(details.get("cached_tokens")) or _int(usage.get("cache_read_input_tokens"))
     cache_write = (_int(usage.get("cache_creation_input_tokens"))
                    or _int(details.get("cache_creation_tokens")))
+    output = _int(usage.get("completion_tokens"))
+    reasoning = _int(_dict(usage.get("completion_tokens_details")).get("reasoning_tokens"))
     custom = _dict(metadata.get("spend_logs_metadata"))
     route = (custom.get("route") or metadata.get("user_api_key_alias")
              or metadata.get("user_api_key_team_alias") or row.get("team_id"))
@@ -97,7 +100,8 @@ def row_record(row: dict) -> UsageRecord | None:
         uncached_input_tokens=max(0, prompt - cache_read - cache_write),
         cache_read_tokens=cache_read,
         cache_write_short_tokens=cache_write,
-        output_tokens=_int(usage.get("completion_tokens")),
+        output_tokens=output,
+        reasoning_tokens=min(output, reasoning),
         requests=requests,
         batch=batch,
         per_request=requests == 1 and not batch,

@@ -7,7 +7,8 @@ generate_content, or no operation name). Agent and tool spans are skipped, becau
 conventions allow the same tokens to be reported again on parent spans.
 
 Token mapping: gen_ai.usage.input_tokens includes cached tokens, so cache reads and cache
-writes are subtracted from it; gen_ai.usage.output_tokens already includes reasoning tokens.
+writes are subtracted from it; gen_ai.usage.output_tokens already includes reasoning tokens,
+which gen_ai.usage.reasoning.output_tokens breaks out.
 traceId becomes the task id, gen_ai.agent.name (else the resource's service.name) the
 route, and enduser.id or user.id the customer.
 """
@@ -93,6 +94,7 @@ def span_record(span: dict, resource: dict[str, Any]) -> UsageRecord | None:
     cache_read = _int(attrs, *_CACHE_READ)
     cache_write = _int(attrs, *_CACHE_WRITE)
     total_input = _int(attrs, "gen_ai.usage.input_tokens")
+    output = _int(attrs, "gen_ai.usage.output_tokens")
     start = _time(span.get("startTimeUnixNano"))
     route = attrs.get("gen_ai.agent.name") or resource.get("service.name")
     customer = attrs.get("enduser.id") or attrs.get("user.id")
@@ -104,7 +106,8 @@ def span_record(span: dict, resource: dict[str, Any]) -> UsageRecord | None:
         uncached_input_tokens=max(0, total_input - cache_read - cache_write),
         cache_read_tokens=cache_read,
         cache_write_short_tokens=cache_write,
-        output_tokens=_int(attrs, "gen_ai.usage.output_tokens"),
+        output_tokens=output,
+        reasoning_tokens=min(output, _int(attrs, "gen_ai.usage.reasoning.output_tokens")),
         per_request=True,
         route=str(route) if route else None,
         task_id=span.get("traceId") or None,

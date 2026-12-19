@@ -153,7 +153,8 @@ def test_openai_cache_advice_mentions_billed_writes(table, make_record):
     records = [make_record(provider="openai", model="gpt-6.2-sol", uncached_input_tokens=20_000, output_tokens=100,
                            per_request=True) for _ in range(5)]
     [cache] = [f for f in find_opportunities(build_profile(records, table)) if f.key.startswith("cache-hit")]
-    assert "1,024+ tokens automatically" in cache.action and "1.25x input" in cache.action
+    assert "1,024+ tokens" in cache.action and "1.25x input" in cache.action
+    assert "prompt_cache_breakpoint" in cache.action
     old = [make_record(provider="openai", model="gpt-4.1", uncached_input_tokens=20_000, per_request=True)] * 5
     [cache] = [f for f in find_opportunities(build_profile(old, table)) if f.key.startswith("cache-hit")]
     assert "writes cost nothing extra" in cache.action

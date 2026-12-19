@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .analyze import DaySpend, Profile, Stats, unusual_days
+from .analyze import DaySpend, Profile, Stats, Trend, spend_trend, unusual_days
 from .findings import FREE, Finding
 from .margins import MarginSummary, customers_text
 from .pricing import stale_price_note
@@ -67,6 +67,34 @@ def _period_text(profile: Profile) -> str:
     return period
 
 
+TREND_CAVEAT = "A straight-line fit to whole days; launches, migrations and seasonal swings break it."
+
+
+def trend_text(profile: Profile, trend: Trend | None) -> str | None:
+    """One sentence on the daily-spend trend, or None when there are too few whole days."""
+    if trend is None:
+        return None
+    span = f"{trend.days} whole days ({trend.first_day.isoformat()} to {trend.last_day.isoformat()})"
+    if trend.direction == "flat":
+        return f"No clear trend in daily spend over {span}: the 95% interval of the slope spans zero."
+    verb = "rose" if trend.direction == "rising" else "fell"
+    weekly = trend.weekly_change
+    pace = f" about {abs(weekly):.0%} a week" if weekly is not None else ""
+    flat = _monthly(profile, profile.total.cost.total)
+    against = f" against {_usd(flat)} at the period's average" if flat is not None else ""
+    return (f"Daily spend {verb}{pace} over {span}; carried forward, the next 30 days would cost "
+            f"{_usd(trend.next_30_days)}{against}.")
+
+
+def trend_dict(trend: Trend | None) -> dict[str, Any] | None:
+    if trend is None:
+        return None
+    return {"direction": trend.direction, "days": trend.days, "first_day": trend.first_day.isoformat(),
+            "last_day": trend.last_day.isoformat(), "slope_usd_per_day": trend.slope,
+            "slope_low": trend.low, "slope_high": trend.high, "weekly_change": trend.weekly_change,
+            "next_30_days_usd": trend.next_30_days}
+
+
 def _summary(profile: Profile) -> list[str]:
     total = profile.total
     period = _period_text(profile)
@@ -78,6 +106,7 @@ def _summary(profile: Profile) -> list[str]:
         f"- **Period:** {period}",
         f"- **Spend in period (list price):** {_usd(total.cost.total)}",
         f"- **30-day projection:** {_usd(monthly) if monthly is not None else 'n/a (under one day of data)'}",
+        *_trend_line(profile),
         f"- **Requests:** {total.requests:,} (avg {_usd(total.cost_per_request)} each)",
         f"- **Cache hit rate:** {_pct(total.cache_hit_rate)} of {_tokens(total.input_tokens)} input tokens",
         f"- **Already on batch tier:** {_pct(batch_share)} of spend",
@@ -96,6 +125,11 @@ def _summary(profile: Profile) -> list[str]:
         share = value / cost.total if cost.total else None
         lines.append(f"| {label} | {_usd(value)} | {_pct(share)} |")
     return lines
+
+
+def _trend_line(profile: Profile) -> list[str]:
+    text = trend_text(profile, spend_trend(profile))
+    return [f"- **Trend:** {text} {TREND_CAVEAT}"] if text else []
 
 
 def _customers(profile: Profile) -> list[str]:
@@ -257,6 +291,7 @@ def _stats_dict(stats: Stats) -> dict[str, Any]:
         "cache_read_tokens": stats.cache_read_tokens,
         "cache_write_tokens": stats.cache_write_tokens,
         "output_tokens": stats.output_tokens,
+        "reasoning_tokens": stats.reasoning_tokens,
         "cache_hit_rate": stats.cache_hit_rate,
         "output_cost_share": stats.output_cost_share,
         "cost_usd": {
@@ -299,6 +334,7 @@ def render_json(profile: Profile, findings: list[Finding], margins: MarginSummar
         "by_route": {k: _stats_dict(v) for k, v in profile.by_route.items()},
         "by_customer": {k: _stats_dict(v) for k, v in profile.by_customer.items()},
         "top_customer_decile_share": profile.top_customer_decile_share,
+        "trend": trend_dict(spend_trend(profile)),
         "customer_margins": _margins_dict(margins),
         "request_sizes": [
             {"route": r.route, "requests": r.requests, "input_p50": r.input_p50, "input_p95": r.input_p95,

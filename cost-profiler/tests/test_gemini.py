@@ -49,7 +49,8 @@ def test_tool_use_prompt_tokens_are_billed_as_input():
 
 def test_missing_and_null_fields_count_as_zero():
     tokens = gemini_tokens({"prompt_token_count": 10, "candidates_token_count": None})
-    assert tokens == {"uncached_input_tokens": 10, "cache_read_tokens": 0, "output_tokens": 0}
+    assert tokens == {"uncached_input_tokens": 10, "cache_read_tokens": 0, "output_tokens": 0,
+                      "reasoning_tokens": 0}
 
 
 @pytest.mark.parametrize("given", ["gemini", "Google", "google-ai"])

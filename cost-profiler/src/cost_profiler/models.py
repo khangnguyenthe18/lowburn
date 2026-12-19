@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, NonNegativeInt
+from pydantic import BaseModel, ConfigDict, NonNegativeInt, model_validator
 
 UNKNOWN_MODEL = "(model not grouped)"
 
@@ -32,6 +32,9 @@ class UsageRecord(BaseModel):
     cache_write_short_tokens: NonNegativeInt = 0
     cache_write_long_tokens: NonNegativeInt = 0
     output_tokens: NonNegativeInt = 0
+    # Of output_tokens, how many the model spent reasoning (thinking). Already counted in
+    # output_tokens and billed at the output rate; a breakdown, never added on top.
+    reasoning_tokens: NonNegativeInt = 0
     requests: NonNegativeInt = 1
     web_search_requests: NonNegativeInt = 0
 
@@ -50,6 +53,13 @@ class UsageRecord(BaseModel):
     # Prompt fingerprint (see prompts.py): size in UTF-8 bytes and one hash per block. No text.
     prompt_bytes: NonNegativeInt | None = None
     prompt_blocks: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _reasoning_within_output(self) -> UsageRecord:
+        if self.reasoning_tokens > self.output_tokens:
+            raise ValueError(f"reasoning_tokens ({self.reasoning_tokens}) exceed output_tokens "
+                             f"({self.output_tokens}); reasoning is part of the output count")
+        return self
 
     @property
     def cache_write_tokens(self) -> int:

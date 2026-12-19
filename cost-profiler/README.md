@@ -45,9 +45,19 @@ A request-log record needs `model` plus either the provider's raw `usage` object
 (Anthropic Messages, OpenAI Chat Completions or Responses, Gemini `usage_metadata` in
 snake_case or camelCase) or flat columns
 `uncached_input_tokens, cache_read_tokens, cache_write_short_tokens,
-cache_write_long_tokens, output_tokens`. Optional fields: `ts`, `provider`, `route`, `task_id`,
+cache_write_long_tokens, output_tokens` (and `reasoning_tokens`, the part of `output_tokens`
+spent thinking). Optional fields: `ts`, `provider`, `route`, `task_id`,
 `task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
 `tenant_id`), `batch`, `speed`, `inference_geo`, `requests`, and the prompt (below).
+
+Reasoning tokens are read wherever the provider reports them: Anthropic
+`output_tokens_details.thinking_tokens`, OpenAI `completion_tokens_details.reasoning_tokens`
+(Chat) and `output_tokens_details.reasoning_tokens` (Responses), Gemini `thoughts_token_count`,
+OpenTelemetry `gen_ai.usage.reasoning.output_tokens`, LiteLLM's usage object and Langfuse
+`output_reasoning*` buckets. They are a breakdown of output, billed at the output rate, never
+added on top. OpenAI cache writes come from `cache_write_tokens` (with the 30-minute / 12-hour
+split when the response gives it; otherwise counted as 30-minute writes) and are subtracted from
+input, which includes them.
 
 OpenTelemetry token counts follow the conventions: `gen_ai.usage.input_tokens` includes cached
 tokens, so cache reads and writes are subtracted from it. An instrumentation that reports input
@@ -91,7 +101,7 @@ schema and is merged on top of the bundled table.
 Modeled: cache writes (Claude 5m/1h; OpenAI 30m/12h, billed from GPT-5.6 on and priced as
 input before), cache reads, batch discount, fast mode, US-only inference multiplier, web search,
 long-context rates (Claude Haiku 5.5 over 100K tokens, Gemini 3.1 Pro over 200K, OpenAI GPT-5.4
-and later over 272K; per-request logs only), and Gemini thinking tokens as output.
+and later over 272K; per-request logs only), and thinking or reasoning tokens as output.
 Not modeled: negotiated discounts, credits, Priority Tier commitments, Bedrock and Vertex
 pricing, the Gemini free tier, explicit-cache storage per hour, audio input, grounding, and
 OpenAI's Flex, Fast, Ultrafast, background-request and data-residency rates. Batch rows get the
@@ -121,6 +131,17 @@ Opportunities are what-ifs and ceilings, not promises. Each row says its basis:
   model matched an earlier request from another task within 24 hours, when that is 10+ requests
   and 1%+ of spend. Needs an eval: a response cache is right only where the answer depends on the
   prompt alone.
+- **Long-context rate** (per-request logs): requests whose prompt went over the model's
+  long-context threshold, which bills the whole request at the higher rate. The estimate is the
+  premium on those within 25% of the threshold (a cut of at most a fifth of the prompt). Needs an
+  eval: cut context can hold facts the model needed.
+- **Reasoning-heavy routes:** per model and route with 10+ requests, when reasoning is over half
+  of the output tokens and 1%+ of spend: the value of halving those tokens, with the setting to
+  try (OpenAI `reasoning.effort`, Claude `output_config.effort`, Gemini `thinkingConfig`). Needs an eval.
+- **Growing context:** per route with 5+ tasks of 3+ calls, the input each call carries above the
+  task's first call (the history re-sent every turn), priced at what those tokens paid. Listed when
+  that is 20%+ of the route's input spend and 1%+ of all spend; the estimate is half of it. Needs
+  an eval; it overlaps the long-loop and cache-hit estimates.
 - **Long loops:** per route with 10+ tasks, the tasks that made 3x the route's median calls
   (and at least 10); their spend above the median task. Needs an eval: a step cap can cut tasks
   that needed the steps.
@@ -134,6 +155,10 @@ request at the median and 95th percentile, the largest output, and the median gr
 tokens per call within a task: the evidence for a `max_tokens` cap and for history trimming), and
 **unusual days**: with a week or more of dated records, days over 3 robust deviations (MAD) above
 the median day and at least 1.5x it, with the route and model that spent most that day.
+With 10+ whole days it also gives the **trend** in daily spend: a Theil-Sen line (the median of
+all pairwise slopes, so one spike barely moves it) with Sen's 95% interval, called rising or
+falling only when the interval excludes zero, and the next 30 days carried forward on it. The
+first and last days are left out as usually partial.
 
 Free wins are listed before tradeoffs. Confirm every change from usage data afterwards.
 
@@ -160,6 +185,7 @@ prices) so it can be compared after the raw logs are gone. `check FILES` then ra
 | Unit cost against the baseline (`--baseline`), with the `compare` interval | critical when the rise is beyond the noise; warning above `max_regression` (default 10%) |
 | Task success against the baseline | critical when it fell beyond the noise; warning when lower within it |
 | Route unit cost above `max_regression`; models new since the baseline | warning; info |
+| Spend rising and its trend passing the total budget's top alert level while the flat projection has not (needs 12+ calendar days) | warning |
 | Unusual days, unpriced models, stale or superseded prices | warning |
 
 The output is Markdown (or `--json`); the exit status is 1 when an alert at `--fail-on` level
@@ -188,13 +214,13 @@ who cost more than they pay, and totals the spend on customers with no revenue o
 plans, trials, internal use). It is inference cost only, so the margin it implies is an upper bound.
 
 `--csv-dir DIR` also writes `breakdown.csv` (spend and tokens by model, route and customer),
-`daily.csv`, `opportunities.csv` and, with revenue, `customers.csv`, in UTF-8 with a byte-order
+`daily.csv` (with the fitted trend per day when there is one), `opportunities.csv` and, with revenue, `customers.csv`, in UTF-8 with a byte-order
 mark so spreadsheets read accented names correctly.
 
 ## HTML report
 
 `--html` writes one page with inline CSS and SVG: no scripts, no requests to other hosts, every
 name from the input escaped. Each chart (cost components, spend per day with unusual days
-marked, spend by model, route and customer) has a table with the same numbers, and each bar shows
+marked and any rising or falling trend drawn, spend by model, route and customer) has a table with the same numbers, and each bar shows
 its exact value on hover. Customer margin (with `--revenue`) and request sizes are tables. It
 prints to PDF cleanly.

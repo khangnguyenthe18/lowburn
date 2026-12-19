@@ -8,9 +8,15 @@ columns of UsageRecord. Optional: `provider`, `ts`/`timestamp`, `route`, `task_i
 Raw usage shapes understood:
   Anthropic Messages:   input_tokens (uncached), cache_creation_input_tokens,
                         cache_creation.{ephemeral_5m,ephemeral_1h}_input_tokens,
-                        cache_read_input_tokens, output_tokens, server_tool_use
-  OpenAI Chat:          prompt_tokens, completion_tokens, prompt_tokens_details.cached_tokens
-  OpenAI Responses:     input_tokens, output_tokens, input_tokens_details.cached_tokens
+                        cache_read_input_tokens, output_tokens, server_tool_use,
+                        output_tokens_details.thinking_tokens (part of output_tokens)
+  OpenAI Chat:          prompt_tokens, completion_tokens, prompt_tokens_details.{cached_tokens,
+                        cache_write_tokens}, completion_tokens_details.reasoning_tokens
+  OpenAI Responses:     input_tokens, output_tokens, input_tokens_details.{cached_tokens,
+                        cache_write_tokens, cache_write_tokens_details.{ttl_30m,ttl_12h}_tokens},
+                        output_tokens_details.reasoning_tokens
+                        (input_tokens includes cache reads and writes; writes with no
+                        retention breakdown count as 30-minute writes)
   Gemini usage_metadata: prompt_token_count (cached tokens included), cached_content_token_count,
                         candidates_token_count, thoughts_token_count (billed as output),
                         tool_use_prompt_token_count; snake_case (Python SDK) or camelCase (REST)
@@ -36,6 +42,7 @@ _FLAT_TOKEN_FIELDS = (
     "cache_write_short_tokens",
     "cache_write_long_tokens",
     "output_tokens",
+    "reasoning_tokens",
     "requests",
     "web_search_requests",
 )
@@ -152,29 +159,47 @@ def anthropic_tokens(usage: dict) -> dict[str, int]:
     else:
         short, long_ = _int(usage.get("cache_creation_input_tokens")), 0
     server_tools = usage.get("server_tool_use") or {}
+    output = _int(usage.get("output_tokens"))
     return {
         "uncached_input_tokens": _int(usage.get("input_tokens")),
         "cache_read_tokens": _int(usage.get("cache_read_input_tokens")),
         "cache_write_short_tokens": short,
         "cache_write_long_tokens": long_,
-        "output_tokens": _int(usage.get("output_tokens")),
+        "output_tokens": output,
+        "reasoning_tokens": min(output, _int((usage.get("output_tokens_details") or {}).get("thinking_tokens"))),
         "web_search_requests": _int(server_tools.get("web_search_requests")),
     }
+
+
+def _openai_writes(details: dict) -> tuple[int, int]:
+    """Cache writes as (30-minute, 12-hour) tokens. Writes without a retention breakdown are
+    counted as 30-minute writes, the cheaper rate."""
+    written = _int(details.get("cache_write_tokens"))
+    retention = details.get("cache_write_tokens_details") or {}
+    long_ = min(written, _int(retention.get("ttl_12h_tokens")))
+    return written - long_, long_
 
 
 def openai_tokens(usage: dict) -> dict[str, int]:
     if "prompt_tokens" in usage:  # Chat Completions
         total_in = _int(usage.get("prompt_tokens"))
-        cached = _int((usage.get("prompt_tokens_details") or {}).get("cached_tokens"))
+        in_details = usage.get("prompt_tokens_details") or {}
         output = _int(usage.get("completion_tokens"))
+        out_details = usage.get("completion_tokens_details") or {}
     else:  # Responses API
         total_in = _int(usage.get("input_tokens"))
-        cached = _int((usage.get("input_tokens_details") or {}).get("cached_tokens"))
+        in_details = usage.get("input_tokens_details") or {}
         output = _int(usage.get("output_tokens"))
+        out_details = usage.get("output_tokens_details") or {}
+    cached = _int(in_details.get("cached_tokens"))
+    short, long_ = _openai_writes(in_details)
     return {
-        "uncached_input_tokens": max(0, total_in - cached),
+        "uncached_input_tokens": max(0, total_in - cached - short - long_),
         "cache_read_tokens": cached,
+        "cache_write_short_tokens": short,
+        "cache_write_long_tokens": long_,
         "output_tokens": output,
+        "reasoning_tokens": min(output, _int(out_details.get("reasoning_tokens"))),
     }
 
 
@@ -187,11 +212,12 @@ def gemini_tokens(usage: dict) -> dict[str, int]:
     prompt = field("prompt_token_count", "promptTokenCount")
     tool_prompt = field("tool_use_prompt_token_count", "toolUsePromptTokenCount")
     cached = field("cached_content_token_count", "cachedContentTokenCount")
+    thoughts = field("thoughts_token_count", "thoughtsTokenCount")
     return {
         "uncached_input_tokens": max(0, prompt + tool_prompt - cached),
         "cache_read_tokens": cached,
-        "output_tokens": field("candidates_token_count", "candidatesTokenCount")
-        + field("thoughts_token_count", "thoughtsTokenCount"),
+        "output_tokens": field("candidates_token_count", "candidatesTokenCount") + thoughts,
+        "reasoning_tokens": thoughts,
     }
 
 

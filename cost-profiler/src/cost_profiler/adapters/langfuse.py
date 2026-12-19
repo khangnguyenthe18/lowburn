@@ -6,7 +6,7 @@ Only GENERATION observations are read. Langfuse stores usage_details as non-over
 buckets: `input` excludes cached input, `output` excludes reasoning, so the buckets are summed:
 cache reads are keys naming cache_read or cached, cache writes are keys naming
 cache_creation or cache_write, every other input* key is uncached input and every
-output* key is output. Langfuse's own cost figures are ignored; tokens are re-priced.
+output* key is output; output keys naming reasoning or thinking are also the reasoning count. Langfuse's own cost figures are ignored; tokens are re-priced.
 traceId becomes the task id, traceName (else the observation name) the route, userId the
 customer.
 """
@@ -54,7 +54,7 @@ def observations(doc: Any) -> list[dict] | None:
 
 
 def _buckets(usage: dict) -> dict[str, int]:
-    uncached = read = write = output = 0
+    uncached = read = write = output = reasoning = 0
     for key, raw in usage.items():
         if key == "total" or raw in (None, ""):
             continue
@@ -68,8 +68,10 @@ def _buckets(usage: dict) -> dict[str, int]:
             uncached += value
         elif name.startswith("output"):
             output += value
+            if "reasoning" in name or "thinking" in name:
+                reasoning += value
     return {"uncached_input_tokens": uncached, "cache_read_tokens": read,
-            "cache_write_short_tokens": write, "output_tokens": output}
+            "cache_write_short_tokens": write, "output_tokens": output, "reasoning_tokens": reasoning}
 
 
 def observation_record(obs: dict) -> UsageRecord | None:

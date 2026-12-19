@@ -139,26 +139,19 @@ class PricedRecord:
     notes: list[str] = field(default_factory=list)
 
 
-def _base_rates(record: UsageRecord, price: ModelPrice) -> TokenRates:
+def crosses_long_context(record: UsageRecord, price: ModelPrice) -> bool:
+    """True when this one request is billed at the model's long-context rates: its whole prompt
+    is over the threshold. Aggregate rows never are, since their prompt sizes are unknown."""
     tier = price.long_context
-    if tier and record.per_request and record.total_input_tokens > tier.threshold_input_tokens:
-        return tier
-    return price
+    return bool(tier and record.per_request and record.total_input_tokens > tier.threshold_input_tokens)
 
 
-def price_record(record: UsageRecord, table: PriceTable) -> PricedRecord | None:
-    """Return the record's list-price cost, or None when the model has no price entry."""
-    found = table.lookup(record.model)
-    if found is None:
-        return None
-    key, price = found
-    notes: list[str] = []
-    last_day = (record.end or record.start)
-    if price.valid_until and last_day and last_day.date() > price.valid_until:
-        notes.append(f"{key}: list prices changed after {price.valid_until.isoformat()}; traffic after "
-                     f"that date is priced at the old rates here. Update the table with --pricing.")
-    rates = _base_rates(record, price)
+def _base_rates(record: UsageRecord, price: ModelPrice) -> TokenRates:
+    return price.long_context if crosses_long_context(record, price) else price
 
+
+def _cost(record: UsageRecord, key: str, price: ModelPrice, rates: TokenRates, table: PriceTable,
+          notes: list[str]) -> CostBreakdown:
     input_scale = output_scale = 1.0
     if record.fast:
         if price.fast is None:
@@ -187,4 +180,24 @@ def price_record(record: UsageRecord, table: PriceTable) -> PricedRecord | None:
     provider = table.providers.get(price.provider)
     if provider and record.web_search_requests:
         cost.web_search = record.web_search_requests * provider.web_search_usd_per_1k / 1000
+    return cost
+
+
+def standard_rate_cost(item: PricedRecord, table: PriceTable) -> float:
+    """What the request would have cost at the model's standard rates, below the long-context tier."""
+    return _cost(item.record, item.price_key, item.price, item.price, table, []).total
+
+
+def price_record(record: UsageRecord, table: PriceTable) -> PricedRecord | None:
+    """Return the record's list-price cost, or None when the model has no price entry."""
+    found = table.lookup(record.model)
+    if found is None:
+        return None
+    key, price = found
+    notes: list[str] = []
+    last_day = (record.end or record.start)
+    if price.valid_until and last_day and last_day.date() > price.valid_until:
+        notes.append(f"{key}: list prices changed after {price.valid_until.isoformat()}; traffic after "
+                     f"that date is priced at the old rates here. Update the table with --pricing.")
+    cost = _cost(record, key, price, _base_rates(record, price), table, notes)
     return PricedRecord(record=record, cost=cost, price_key=key, price=price, notes=notes)

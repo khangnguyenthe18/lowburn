@@ -15,10 +15,11 @@ from datetime import date
 from html import escape
 from typing import Any
 
-from .analyze import DaySpend, Profile, Stats, daily_spend, unusual_days
+from .analyze import DaySpend, Profile, Stats, Trend, daily_spend, spend_trend, trend_values, unusual_days
 from .findings import FREE, Finding
 from .margins import MarginSummary, customers_text
-from .report import SIZES_NOTE, TOP_CUSTOMERS, _monthly, _pct, _period_text, _tokens, _usd, growth_text
+from .report import (SIZES_NOTE, TOP_CUSTOMERS, TREND_CAVEAT, _monthly, _pct, _period_text, _tokens, _usd,
+                     growth_text, trend_text)
 from .pricing import stale_price_note
 from .sizes import request_sizes
 
@@ -64,6 +65,7 @@ section:last-of-type { border-bottom: 0; }
 .legend { color: var(--ink-2); font-size: 0.9rem; display: flex; gap: 1.25rem; flex-wrap: wrap; margin: 0.4rem 0 0; }
 .key { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; vertical-align: -0.05rem;
        margin-right: 0.35rem; }
+.key.line { height: 2px; border-radius: 0; background: #0a070a; vertical-align: 0.2rem; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
 th, td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
@@ -144,7 +146,7 @@ def _bars(rows: list[tuple[str, float]], total: float, label: str) -> str:
             f'{"".join(marks)}</svg></figure>')
 
 
-def _daily_chart(daily: dict[date, float], spikes: list[DaySpend]) -> str:
+def _daily_chart(daily: dict[date, float], spikes: list[DaySpend], trend: Trend | None = None) -> str:
     if len(daily) < 2:
         return ""
     spike_days = {spike.day: spike for spike in spikes}
@@ -174,6 +176,16 @@ def _daily_chart(daily: dict[date, float], spikes: list[DaySpend]) -> str:
         marks.append(mark)
     median_y = base - plot_h * median / peak
     days = list(daily)
+    trend_mark = ""
+    fitted = trend_values(trend) if trend is not None and trend.direction != "flat" else {}
+    if trend is not None and trend.first_day in daily and trend.last_day in daily and fitted:
+        def point(day: date) -> str:
+            x = left + days.index(day) * slot + slot / 2
+            y = base - plot_h * max(0.0, fitted[day]) / peak
+            return f"{x:.1f},{y:.1f}"
+        trend_mark = (f'<g><title>{_e(f"Trend: {_usd(fitted[trend.first_day])} to {_usd(fitted[trend.last_day])} a day")}</title>'
+                      f'<polyline points="{point(trend.first_day)} {point(trend.last_day)}" fill="none" '
+                      f'stroke="#0a070a" stroke-width="2"/></g>')
     axis = (f'<line x1="{left}" y1="{base}" x2="{width - left}" y2="{base}" stroke="#555255" stroke-width="1"/>'
             f'<line x1="{left}" y1="{median_y:.1f}" x2="{width - left}" y2="{median_y:.1f}" stroke="#555255" '
             f'stroke-width="1" stroke-dasharray="4 4"/>'
@@ -185,9 +197,11 @@ def _daily_chart(daily: dict[date, float], spikes: list[DaySpend]) -> str:
     legend = '<p class="legend"><span><span class="key" style="background:#154bce"></span>Day</span>'
     if spikes:
         legend += '<span><span class="key" style="background:#0a070a"></span>Unusual day, labelled with its multiple of the median day</span>'
+    if trend_mark:
+        legend += '<span><span class="key line"></span>Trend over whole days</span>'
     legend += "</p>"
     return (f'<figure class="chart"><svg viewBox="0 0 {width} {height}" role="img" '
-            f'aria-label="Spend per day, {len(daily)} days">{axis}{"".join(marks)}</svg>{legend}</figure>')
+            f'aria-label="Spend per day, {len(daily)} days">{axis}{"".join(marks)}{trend_mark}</svg>{legend}</figure>')
 
 
 def _table(head: list[str], rows: list[list[str]]) -> str:
@@ -260,11 +274,15 @@ def _opportunities(profile: Profile, findings: list[Finding]) -> str:
 def _daily(profile: Profile) -> str:
     daily = daily_spend(profile)
     spikes = unusual_days(profile)
-    chart = _daily_chart(daily, spikes)
+    trend = spend_trend(profile)
+    chart = _daily_chart(daily, spikes, trend)
     if not chart:
         return ""
-    text = ("<p>Unusual days are over 3 robust deviations above the median day and at least 1.5x it. "
-            "Check whether each was planned traffic.</p>") if spikes else ""
+    trend_line = trend_text(profile, trend)
+    text = f"<p>{_e(trend_line)} {_e(TREND_CAVEAT)}</p>" if trend_line else ""
+    if spikes:
+        text += ("<p>Unusual days are over 3 robust deviations above the median day and at least 1.5x it. "
+                 "Check whether each was planned traffic.</p>")
     table = ""
     if spikes:
         table = _table(["Day", "Spend", "x median day", "Largest route", "Largest model"],

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import statistics
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from .models import UsageRecord
 from .pricing import CostBreakdown, PricedRecord, PriceTable, price_record
@@ -15,6 +16,8 @@ MIN_DAYS_FOR_SPIKES = 7
 SPIKE_MAD_SCALE = 3.0     # robust z-score threshold, using MAD scaled to a standard deviation
 SPIKE_MIN_RATIO = 1.5     # and at least this many times the median day
 MAD_TO_SD = 1.4826
+TREND_MIN_DAYS = 10       # whole days a trend needs, after dropping the first and last days
+TREND_Z = 1.96
 
 
 @dataclass
@@ -26,6 +29,7 @@ class Stats:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     output_tokens: int = 0
+    reasoning_tokens: int = 0
     batch_cost: float = 0.0
     cost: CostBreakdown = field(default_factory=CostBreakdown)
 
@@ -36,6 +40,7 @@ class Stats:
         self.cache_read_tokens += record.cache_read_tokens
         self.cache_write_tokens += record.cache_write_tokens
         self.output_tokens += record.output_tokens
+        self.reasoning_tokens += record.reasoning_tokens
         self.cost.add(priced.cost)
         if record.batch:
             self.batch_cost += priced.cost.total
@@ -48,6 +53,11 @@ class Stats:
     def cache_hit_rate(self) -> float | None:
         """Share of all input tokens served from cache."""
         return self.cache_read_tokens / self.input_tokens if self.input_tokens else None
+
+    @property
+    def reasoning_share(self) -> float | None:
+        """Share of output tokens spent reasoning, when any were reported."""
+        return self.reasoning_tokens / self.output_tokens if self.reasoning_tokens else None
 
     @property
     def output_cost_share(self) -> float | None:
@@ -169,6 +179,76 @@ def unusual_days(profile: Profile) -> list[DaySpend]:
             spikes.append(DaySpend(day=day, cost=cost, ratio_to_median=cost / median,
                                    top_route=top_route, top_model=top_model))
     return sorted(spikes, key=lambda s: -s.cost)
+
+
+@dataclass
+class Trend:
+    """A straight-line fit to daily spend (Theil-Sen: the median of all pairwise slopes, so a
+    spike day barely moves it), with Sen's 95% interval for the slope."""
+
+    days: int
+    first_day: date
+    last_day: date
+    slope: float          # USD per day, per day
+    low: float
+    high: float
+    level: float          # fitted spend on the last whole day
+    next_30_days: float   # the fitted line carried 30 days past the last whole day, floored at 0
+
+    @property
+    def direction(self) -> str:
+        if self.low > 0:
+            return "rising"
+        if self.high < 0:
+            return "falling"
+        return "flat"
+
+    @property
+    def weekly_change(self) -> float | None:
+        """The slope over a week, as a share of the last fitted day."""
+        return self.slope * 7 / self.level if self.level > 0 else None
+
+
+def trend_values(trend: Trend | None) -> dict[date, float]:
+    """The fitted spend for each whole day the trend covers; empty without a trend."""
+    if trend is None:
+        return {}
+    return {trend.first_day + timedelta(days=i): trend.level - trend.slope * (trend.days - 1 - i)
+            for i in range(trend.days)}
+
+
+def _sen_interval(slopes: list[float], n: int) -> tuple[float, float]:
+    """95% interval for the Theil-Sen slope from Kendall's S variance (no tie correction)."""
+    ordered = sorted(slopes)
+    count = len(ordered)
+    spread = TREND_Z * math.sqrt(n * (n - 1) * (2 * n + 5) / 18)
+    lower = round((count - spread) / 2)          # 1-based rank of the lower limit
+    upper = round((count + spread) / 2) + 1      # 1-based rank of the upper limit
+    return ordered[max(0, lower - 1)], ordered[min(count - 1, upper - 1)]
+
+
+def spend_trend(profile: Profile) -> Trend | None:
+    """The trend in daily spend over whole days. The first and last calendar days are dropped
+    because they are usually partial; days with no traffic inside the range count as zero.
+    None with fewer than TREND_MIN_DAYS whole days."""
+    daily = daily_spend(profile)
+    if len(daily) < 3:
+        return None
+    first, last = min(daily) + timedelta(days=1), max(daily) - timedelta(days=1)
+    n = (last - first).days + 1
+    if n < TREND_MIN_DAYS:
+        return None
+    ys = [daily.get(first + timedelta(days=i), 0.0) for i in range(n)]
+    slopes = [(ys[j] - ys[i]) / (j - i) for i in range(n) for j in range(i + 1, n)]
+    slope = statistics.median(slopes)
+    intercept = statistics.median(y - slope * x for x, y in enumerate(ys))
+    low, high = _sen_interval(slopes, n)
+    last_x = n - 1
+    return Trend(
+        days=n, first_day=first, last_day=last, slope=slope, low=low, high=high,
+        level=intercept + slope * last_x,
+        next_30_days=sum(max(0.0, intercept + slope * (last_x + k)) for k in range(1, 31)),
+    )
 
 
 def _period(records: list[UsageRecord]) -> tuple[datetime | None, datetime | None]:

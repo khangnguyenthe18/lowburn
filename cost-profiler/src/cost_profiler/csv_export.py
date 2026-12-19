@@ -7,7 +7,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from .analyze import Profile, Stats, daily_spend, unusual_days
+from .analyze import Profile, Stats, daily_spend, spend_trend, trend_values, unusual_days
 from .findings import FREE, Finding
 from .margins import MarginSummary
 from .models import InputError
@@ -24,7 +24,7 @@ def _stats_row(dimension: str, name: str, stats: Stats, total: float) -> list:
     return [dimension, name, round(stats.cost.total, 6), round(stats.cost.total / total, 6) if total else "",
             stats.requests, stats.input_tokens, stats.uncached_input_tokens, stats.cache_read_tokens,
             stats.cache_write_tokens, stats.output_tokens,
-            "" if stats.cache_hit_rate is None else round(stats.cache_hit_rate, 6)]
+            "" if stats.cache_hit_rate is None else round(stats.cache_hit_rate, 6), stats.reasoning_tokens]
 
 
 def write_csvs(directory: Path, profile: Profile, findings: list[Finding],
@@ -42,14 +42,16 @@ def write_csvs(directory: Path, profile: Profile, findings: list[Finding],
     path = directory / "breakdown.csv"
     _write(path, ["dimension", "name", "spend_usd", "share_of_spend", "requests", "input_tokens",
                   "uncached_input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens",
-                  "cache_hit_rate"], rows)
+                  "cache_hit_rate", "reasoning_tokens"], rows)
     written.append(path)
 
     spikes = {s.day: s for s in unusual_days(profile)}
+    fitted = trend_values(spend_trend(profile))
     path = directory / "daily.csv"
-    _write(path, ["day", "spend_usd", "unusual", "x_median_day"],
+    _write(path, ["day", "spend_usd", "unusual", "x_median_day", "trend_usd"],
            [[day.isoformat(), round(cost, 6), day in spikes,
-             round(spikes[day].ratio_to_median, 3) if day in spikes else ""]
+             round(spikes[day].ratio_to_median, 3) if day in spikes else "",
+             round(fitted[day], 6) if day in fitted else ""]
             for day, cost in daily_spend(profile).items()])
     written.append(path)
 

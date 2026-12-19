@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .analyze import Profile, Stats, unusual_days
+from .analyze import Profile, Stats, spend_trend, unusual_days
 from .compare import (
     COST_UP,
     QUALITY_DROPPED,
@@ -26,7 +26,7 @@ from .compare import (
 )
 from .models import InputError
 from .pricing import STALE_PRICE_DAYS, stale_price_note
-from .report import _pct, _period_text, _usd
+from .report import _pct, _period_text, _usd, trend_dict, trend_text
 
 CRITICAL, WARNING, INFO = "critical", "warning", "info"
 LEVEL_ORDER = {CRITICAL: 0, WARNING: 1, INFO: 2}
@@ -127,7 +127,21 @@ def _budget_alerts(profile: Profile, settings: Settings) -> list[Alert]:
         if level:
             alerts.append(Alert(level, "budget", f"Spend on {name} projects to {_usd(projected)} per 30 days, "
                                                  f"{_pct(ratio)} of its {_usd(budget)} budget."))
+    if settings.monthly_budget:
+        alerts += _trend_alert(profile, settings.monthly_budget * settings.alert_at[-1], factor)
     return alerts
+
+
+def _trend_alert(profile: Profile, limit: float, factor: float) -> list[Alert]:
+    """A warning when spend is rising and its trend passes the total budget's top alert level,
+    while the flat projection has not yet: the budget alert would otherwise come too late."""
+    trend = spend_trend(profile)
+    if trend is None or trend.direction != "rising" or trend.next_30_days < limit:
+        return []
+    if profile.total.cost.total * factor >= limit:
+        return []
+    return [Alert(WARNING, "trend", f"{trend_text(profile, trend)} That passes the total budget's "
+                                    f"{_usd(limit)} alert level; the flat projection does not yet.")]
 
 
 def _interval(c: Comparison) -> str:
@@ -218,6 +232,7 @@ def render_check_json(profile: Profile, alerts: list[Alert]) -> str:
         "counts": _counts(alerts),
         "spend_usd": profile.total.cost.total,
         "monthly_projection_usd": profile.total.cost.total * profile.monthly_factor if profile.monthly_factor else None,
+        "trend": trend_dict(spend_trend(profile)),
         "alerts": [{"level": a.level, "check": a.check, "message": a.message} for a in alerts],
     }, indent=2)
 

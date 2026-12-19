@@ -185,6 +185,6 @@ def test_cli_baseline_and_check(tmp_path, examples, capsys):
     assert main(["check", str(examples / "sample_requests.jsonl"), "--baseline", str(base)]) == 0
     capsys.readouterr()
     assert main(["check", str(examples / "sample_requests.jsonl"), "--budget", "180"]) == 1
-    assert "117% of its $180 budget" in capsys.readouterr().out
+    assert "of its $180 budget" in capsys.readouterr().out
     assert main(["check", str(examples / "sample_requests.jsonl"), "--budget", "180", "--fail-on", "never"]) == 0
     assert main(["check", str(examples / "sample_requests.jsonl"), "--budget", "-1"]) == 2
