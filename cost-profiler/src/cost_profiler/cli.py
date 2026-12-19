@@ -18,6 +18,7 @@ from .adapters import FORMATS, load_file
 from .analyze import Profile, build_profile, by_label
 from .baseline import render_baseline
 from .compare import compare
+from .compare_html import render_compare_html
 from .compare_report import render_compare_json, render_compare_markdown
 from .findings import Assumptions, find_opportunities
 from .csv_export import write_csvs
@@ -73,7 +74,7 @@ def _parser() -> argparse.ArgumentParser:
     comp = sub.add_parser("compare", help="compare a baseline period with a period after changes")
     comp.add_argument("--before", nargs="+", type=Path, required=True, help="baseline period files")
     comp.add_argument("--after", nargs="+", type=Path, required=True, help="files after the change")
-    _common(comp, "Savings statement")
+    _common(comp, "Savings statement", html=True)
 
     base = sub.add_parser("baseline", help="save a period's token counts as a locked baseline (no prompts, no prices)")
     base.add_argument("files", nargs="+", type=Path, help="usage exports or request logs for the reference period")
@@ -151,6 +152,8 @@ def run_compare(args: argparse.Namespace) -> str:
                      _profile(args.after, args.format, table))
     if args.json:
         return render_compare_json(result)
+    if args.html:
+        return render_compare_html(result, title=args.title)
     return render_compare_markdown(result, title=args.title)
 
 

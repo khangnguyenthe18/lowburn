@@ -20,9 +20,10 @@ from .analyze import (DaySpend, Profile, Stats, Trend, daily_spend, reported_cos
 from .findings import FREE, Finding
 from .margins import MarginSummary, customers_text
 from .report import (SIZES_NOTE, TOP_CUSTOMERS, TREND_CAVEAT, _monthly, _pct, _period_text, _tokens, _usd,
-                     TASK_ROUTE_HEADERS, growth_text, reported_text, task_route_rows, trend_text)
+                     SPREAD_HEADERS, SPREAD_NOTE, TASK_ROUTE_HEADERS, growth_text, reported_text, spread_rows,
+                     task_route_rows, trend_text)
 from .pricing import stale_price_note
-from .sizes import request_sizes
+from .sizes import cost_spread, request_sizes
 
 FONT_LINK = ('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
              'family=IBM+Plex+Sans+Condensed:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;display=swap">')
@@ -38,7 +39,8 @@ CSS = """
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.55 var(--text); }
-.page { max-width: 62rem; margin: 0 auto; padding: 2.5rem clamp(1rem, 4vw, 2.5rem) 4rem; }
+.page { max-width: 62rem; margin: 0 auto; padding: 2.5rem clamp(1rem, 4vw, 2.5rem) 4rem;
+         overflow-wrap: break-word; }
 h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.15; margin: 0; }
 h1 { font-size: clamp(2rem, 5vw, 2.75rem); }
 h2 { font-size: 1.5rem; margin-bottom: 0.75rem; }
@@ -87,6 +89,10 @@ ol.opps li::before { content: counter(opp); font: 700 1.25rem/1.2 var(--display)
 .tag.eval { border: 1px solid var(--ink); color: var(--ink); }
 .notes li { margin-bottom: 0.4rem; color: var(--ink-2); }
 footer { color: var(--ink-2); font-size: 0.9rem; padding-top: 1.5rem; }
+@media screen and (max-width: 36rem) {
+  .chart { overflow-x: auto; }
+  .chart svg { min-width: 34rem; }
+}
 @media (max-width: 36rem) {
   ol.opps li { grid-template-columns: 1.75rem 1fr; }
   .opp-value { grid-column: 2; text-align: left; }
@@ -360,6 +366,14 @@ def _sizes(profile: Profile) -> str:
     return f"<section><h2>Request sizes</h2><p>Tokens per request, per route.</p>{table}<ul class=\"notes\"><li>{_e(SIZES_NOTE)}</li></ul></section>"
 
 
+def _spread(profile: Profile) -> str:
+    rows = cost_spread(profile)
+    if not rows:
+        return ""
+    return (f"<section><h2>Cost per request</h2><p>What one request costs, per route.</p>"
+            f"{_table(SPREAD_HEADERS, spread_rows(rows))}<ul class=\"notes\"><li>{_e(SPREAD_NOTE)}</li></ul></section>")
+
+
 def _notes(profile: Profile) -> str:
     table = profile.price_table
     notes = [f"Prices: list prices checked {table.verified_on.isoformat()} ({', '.join(table.sources)}). "
@@ -405,6 +419,7 @@ def render_html(profile: Profile, findings: list[Finding], title: str = "LLM cos
         _margins(margins),
         _tasks(profile),
         _sizes(profile),
+        _spread(profile),
         _notes(profile),
     ]
     return (

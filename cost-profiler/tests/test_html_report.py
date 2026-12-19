@@ -75,7 +75,8 @@ def test_cli_html_output(examples, tmp_path, capsys):
         main(["report", str(examples / "requests.jsonl"), "--html", "--json"])
     assert exc.value.code == 2
     with pytest.raises(SystemExit):
-        main(["compare", "--before", "a", "--after", "b", "--html"])  # compare has no HTML yet
+        main(["compare", "--before", "a", "--after", "b", "--html", "--json"])
+    assert main(["compare", "--before", "missing-a", "--after", "missing-b", "--html"]) == 2
 
 
 def test_description_and_canonical_are_escaped(table, make_record):

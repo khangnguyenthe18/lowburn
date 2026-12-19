@@ -193,8 +193,10 @@ Opportunities are what-ifs and ceilings, not promises. Each row says its basis:
 The report also lists **spend by customer** (top 10, and the share of the costliest 10% of
 customers when there are 10 or more), **request sizes** per route (input and output tokens per
 request at the median and 95th percentile, the largest output, and the median growth in prompt
-tokens per call within a task: the evidence for a `max_tokens` cap and for history trimming), and
-**unusual days**: with a week or more of dated records, days over 3 robust deviations (MAD) above
+tokens per call within a task: the evidence for a `max_tokens` cap and for history trimming),
+**cost per request** per route with 100+ single-request rows (median, p90, p99, the largest, and the
+share of spend in the costliest 1% and 10% of requests, which says whether a few requests drive the
+bill), and **unusual days**: with a week or more of dated records, days over 3 robust deviations (MAD) above
 the median day and at least 1.5x it, with the route and model that spent most that day.
 With 10+ whole days it also gives the **trend** in daily spend: a Theil-Sen line (the median of
 all pairwise slopes, so one spike barely moves it) with Sen's 95% interval, called rising or
@@ -299,3 +301,8 @@ name from the input escaped. Each chart (cost components, spend per day with unu
 marked and any rising or falling trend drawn, spend by model, route and customer) has a table with the same numbers, and each bar shows
 its exact value on hover. Customer margin (with `--revenue`) and request sizes are tables. It
 prints to PDF cleanly.
+
+`compare --html` writes the savings statement as the same kind of page, to hand to a client: the
+verdict with its 95% interval drawn on an axis through zero, the change in spend split per route
+into volume and cost per request (a bar each, left of zero for a fall), and the route and model
+tables.

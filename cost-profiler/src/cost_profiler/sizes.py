@@ -1,5 +1,7 @@
 """Request sizes per route: input and output tokens per request (median and 95th percentile),
 the largest output, and how fast the prompt grows from one call to the next within a task.
+Cost spread per route: what a request costs at the median, p90 and p99, and the share of spend
+in the costliest 1% and 10% of requests, which says whether a few requests drive the bill.
 
 The output percentiles are the evidence for a max_tokens cap; growth per call shows agents
 that resend the whole history each turn. Only per-request rows count: aggregated buckets
@@ -20,6 +22,8 @@ NO_ROUTE = "(no route)"
 MIN_REQUESTS = 5
 MIN_GROWTH_TASKS = 3
 MIN_TASK_CALLS = 3
+MIN_SPREAD_REQUESTS = 100     # below this a p99 is one or two requests
+ALL_ROUTES = "All routes"
 
 
 @dataclass
@@ -35,7 +39,7 @@ class RouteSizes:
     growth_tasks: int
 
 
-def percentile(values: list[int], q: float) -> int:
+def percentile(values: list, q: float):
     """Nearest-rank percentile of a non-empty list."""
     ordered = sorted(values)
     return ordered[max(0, min(len(ordered) - 1, math.ceil(q * len(ordered)) - 1))]
@@ -56,6 +60,46 @@ def _growth(items: list[PricedRecord]) -> tuple[float | None, int]:
     if len(slopes) < MIN_GROWTH_TASKS:
         return None, len(slopes)
     return statistics.median(slopes), len(slopes)
+
+
+@dataclass
+class CostSpread:
+    route: str
+    requests: int
+    p50: float
+    p90: float
+    p99: float
+    largest: float
+    top1_share: float    # share of the route's spend in its costliest 1% of requests (at least one)
+    top10_share: float
+
+
+def _spread(route: str, costs: list[float]) -> CostSpread:
+    ordered = sorted(costs)
+    total = sum(ordered)
+
+    def top(share: float) -> float:
+        count = max(1, math.ceil(len(ordered) * share))
+        return sum(ordered[-count:]) / total if total else 0.0
+
+    return CostSpread(route, len(ordered), percentile(ordered, 0.5), percentile(ordered, 0.9),
+                      percentile(ordered, 0.99), ordered[-1], top(0.01), top(0.10))
+
+
+def cost_spread(profile: Profile) -> list[CostSpread]:
+    """All routes first, then each route with at least MIN_SPREAD_REQUESTS single-request rows."""
+    groups: dict[str, list[float]] = defaultdict(list)
+    for item in profile.priced:
+        if item.record.per_request and item.record.requests == 1:
+            groups[item.record.route or NO_ROUTE].append(item.cost.total)
+    everything = [cost for costs in groups.values() for cost in costs]
+    if len(everything) < MIN_SPREAD_REQUESTS:
+        return []
+    order = {name: index for index, name in enumerate(profile.by_route)}
+    routes = sorted((route for route, costs in groups.items() if len(costs) >= MIN_SPREAD_REQUESTS),
+                    key=lambda route: order.get(route, len(order)))
+    rows = [_spread(route, groups[route]) for route in routes]
+    return rows if len(rows) == 1 and len(groups) == 1 else [_spread(ALL_ROUTES, everything), *rows]
 
 
 def request_sizes(profile: Profile) -> list[RouteSizes]:

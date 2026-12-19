@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sample savings statement: the case study&#x27;s free fixes</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;display=swap"><meta name="description" content="A sample savings statement: cost per completed task before and after the free fixes in the case study, with its 95% interval and what changed spend."><link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/sample-statement.html"><style>
+:root {
+  --ink: #0a070a; --paper: #fdfbfd; --blue: #154bce;
+  --tint: #f2f0f2; --ink-2: #555255; --rule: #e0dee0; --blue-line: #c3cff1;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --text: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.55 var(--text); }
+.page { max-width: 62rem; margin: 0 auto; padding: 2.5rem clamp(1rem, 4vw, 2.5rem) 4rem;
+         overflow-wrap: break-word; }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 2.75rem); }
+h2 { font-size: 1.5rem; margin-bottom: 0.75rem; }
+h3 { font-size: 1.1rem; margin: 1.75rem 0 0.4rem; }
+p { margin: 0 0 0.75rem; max-width: 70ch; }
+a { color: var(--blue); }
+.meta { color: var(--ink-2); margin-top: 0.5rem; }
+.home { display: inline-block; margin-bottom: 1.5rem; font-weight: 600; }
+.notice { border-left: 6px solid var(--blue); background: var(--tint); padding: 0.9rem 1.1rem;
+          margin: 1.5rem 0 0; max-width: none; }
+header { padding-bottom: 1.5rem; border-bottom: 1px solid var(--rule); }
+section { padding: 2rem 0; border-bottom: 1px solid var(--rule); }
+section:last-of-type { border-bottom: 0; }
+.figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+           border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); margin: 0; }
+.figures div { padding: 1rem 1.1rem; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.figures dt { color: var(--ink-2); font-size: 0.9rem; }
+.figures dd { margin: 0.2rem 0 0; font: 700 1.75rem/1.1 var(--display); }
+.figures .lead { border-top: 6px solid var(--blue); }
+.figures .lead dd { color: var(--blue); }
+.chart { margin: 0.5rem 0 1.25rem; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart text { font-family: var(--text); fill: var(--ink); }
+.chart .muted { fill: var(--ink-2); }
+.legend { color: var(--ink-2); font-size: 0.9rem; display: flex; gap: 1.25rem; flex-wrap: wrap; margin: 0.4rem 0 0; }
+.key { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; vertical-align: -0.05rem;
+       margin-right: 0.35rem; }
+.key.line { height: 2px; border-radius: 0; background: #0a070a; vertical-align: 0.2rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+th { font-weight: 600; color: var(--ink-2); border-bottom-color: var(--ink); }
+th:first-child, td:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 9rem; }
+ol.opps { list-style: none; counter-reset: opp; padding: 0; margin: 0; }
+ol.opps li { counter-increment: opp; display: grid; grid-template-columns: 2.25rem 1fr auto; gap: 0.25rem 1rem;
+             padding: 1rem 0; border-top: 1px solid var(--rule); }
+ol.opps li::before { content: counter(opp); font: 700 1.25rem/1.2 var(--display); color: var(--ink-2); }
+.opp-title { font-weight: 600; }
+.opp-value { font: 700 1.35rem/1.2 var(--display); text-align: right; }
+.opp-value small { display: block; font: 400 0.8rem/1.3 var(--text); color: var(--ink-2); }
+.opp-body { grid-column: 2 / 4; color: var(--ink-2); font-size: 0.95rem; }
+.opp-body p { margin: 0.25rem 0 0; }
+.tag { display: inline-block; font-size: 0.8rem; font-weight: 600; padding: 0.05rem 0.55rem; border-radius: 999px;
+       margin-right: 0.5rem; vertical-align: 0.1rem; }
+.tag.free { background: var(--blue); color: var(--paper); }
+.tag.eval { border: 1px solid var(--ink); color: var(--ink); }
+.notes li { margin-bottom: 0.4rem; color: var(--ink-2); }
+footer { color: var(--ink-2); font-size: 0.9rem; padding-top: 1.5rem; }
+@media screen and (max-width: 36rem) {
+  .chart { overflow-x: auto; }
+  .chart svg { min-width: 34rem; }
+}
+@media (max-width: 36rem) {
+  ol.opps li { grid-template-columns: 1.75rem 1fr; }
+  .opp-value { grid-column: 2; text-align: left; }
+  .opp-body { grid-column: 2; }
+}
+@media print {
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { margin: 14mm; }
+  .page { padding: 0; max-width: none; }
+  .home { display: none; }
+  section { break-inside: avoid-page; }
+  .scroll { overflow: visible; }
+}
+
+.verdict { font: 700 1.35rem/1.3 var(--display); margin: 1rem 0 0.5rem; max-width: 60ch; }
+.verdict.saved { color: var(--blue); }
+.key.volume { background: #154bce; }
+.key.unit { background: #0a070a; }
+</style></head><body><main class="page"><header><a class="home" href="./">Lowburn</a><h1>Sample savings statement: the case study&#x27;s free fixes</h1><p class="meta">Before: 2026-12-16 15:14 to 2026-12-16 15:25 UTC (0.2 hours). After: 2026-12-16 15:17 to 2026-12-16 15:29 UTC (0.2 hours).</p><p class="notice">From the case study&#x27;s run: the same 20 support tickets, twice each, before and after the free fixes, on Gemini 4 Hydrogen. The case study pairs each ticket across the two arms, which gives a narrower interval (27% to 38% saved); this statement treats the arms as two independent stretches of traffic, as it would for live traffic, so its interval is wider.</p></header><section><h2>Result</h2><dl class="figures"><div class="lead"><dt>Change in cost per completed task</dt><dd>-33%</dd></div><div class=""><dt>Before</dt><dd>$0.0218</dd></div><div class=""><dt>After</dt><dd>$0.0145</dd></div><div class=""><dt>Task success (before: 100%)</dt><dd>100%</dd></div></dl><p class="verdict saved">Saved: the whole 95% interval is below zero.</p><figure class="chart"><svg viewBox="0 0 760 92" role="img" aria-label="Change -33%, 95% interval -43% to -22%"><line x1="24" y1="64" x2="736" y2="64" stroke="#555255"/><line x1="641.8" y1="8" x2="641.8" y2="64" stroke="#555255" stroke-dasharray="3 3"/><line x1="36.3" y1="64" x2="36.3" y2="69" stroke="#555255"/><text x="36.3" y="84" text-anchor="middle" font-size="13" class="muted">-50%</text><line x1="157.4" y1="64" x2="157.4" y2="69" stroke="#555255"/><text x="157.4" y="84" text-anchor="middle" font-size="13" class="muted">-40%</text><line x1="278.5" y1="64" x2="278.5" y2="69" stroke="#555255"/><text x="278.5" y="84" text-anchor="middle" font-size="13" class="muted">-30%</text><line x1="399.6" y1="64" x2="399.6" y2="69" stroke="#555255"/><text x="399.6" y="84" text-anchor="middle" font-size="13" class="muted">-20%</text><line x1="520.7" y1="64" x2="520.7" y2="69" stroke="#555255"/><text x="520.7" y="84" text-anchor="middle" font-size="13" class="muted">-10%</text><line x1="641.8" y1="64" x2="641.8" y2="69" stroke="#555255"/><text x="641.8" y="84" text-anchor="middle" font-size="13" class="muted">0</text><rect x="118.2" y="30" width="258.2" height="8" rx="4" fill="#c3cff1"><title>95% interval -43% to -22%</title></rect><text x="110.2" y="39" text-anchor="end" font-size="13" paint-order="stroke" stroke="#fdfbfd" stroke-width="5" stroke-linejoin="round">-43%</text><text x="384.4" y="39" font-size="13" paint-order="stroke" stroke="#fdfbfd" stroke-width="5" stroke-linejoin="round">-22%</text><circle cx="237.1" cy="34" r="7" fill="#154bce" stroke="#fdfbfd" stroke-width="2"><title>Change -33%</title></circle><text x="237.1" y="20" text-anchor="middle" font-size="15" font-weight="600" paint-order="stroke" stroke="#fdfbfd" stroke-width="5" stroke-linejoin="round">-33%</text></svg></figure><p>Measured on cost per completed task (all task spend, failures included, divided by tasks that succeeded). Before: $0.0218 over 40 completed tasks. After: $0.0145 over 40 completed tasks.</p></section><section><h2>What changed spend</h2><p>Spend per period: $0.8717 before, $0.5804 after (-$0.2913, -33%). More or fewer requests account for +$0.0000; cost per request for -$0.2913.</p><figure class="chart"><p class="legend"><span><span class="key volume"></span>From volume (more or fewer requests)</span><span><span class="key unit"></span>From cost per request</span></p><svg viewBox="0 0 760 44" role="img" aria-label="Change in spend by route, from volume and from cost per request"><line x1="470.0" y1="0" x2="470.0" y2="44" stroke="#555255"/><text x="168" y="24" text-anchor="end" font-size="14">support-agent</text><g><title>support-agent: -$0.2913 per period from cost per request</title><path d="M470.0,22.0 H666.0 A4.0,4.0 0 0 1 670.0,26.0 V30.0 A4.0,4.0 0 0 1 666.0,34.0 H470.0 Z" fill="#0a070a" transform="translate(940.0,0) scale(-1,1)"/><text x="264.0" y="33" text-anchor="end" font-size="12">-$0.2913</text><rect x="0" y="21" width="760" height="14" fill="transparent"/></g></svg></figure><div class="scroll"><table><thead><tr><th scope="col">Route</th><th scope="col">Requests per period</th><th scope="col">Cost per request</th><th scope="col">From volume</th><th scope="col">From cost per request</th><th scope="col">Largest part of the cost-per-request change</th><th scope="col">Inside the requests</th></tr></thead><tbody><tr><td>support-agent</td><td>106 -&gt; 106</td><td>$0.0082 -&gt; $0.0055</td><td>+$0.0000</td><td>-$0.2913</td><td>uncached input -$0.2254</td><td>input 3.5K -&gt; 2.1K per request; cache hit 0% -&gt; 0%; output 394 -&gt; 311</td></tr></tbody></table></div><ul class="notes"><li>Volume is (requests after - requests before) x cost per request before; cost per request is requests after x the change in cost per request. The two add up to the route&#x27;s change. Both periods use the same price table, so list-price changes are not among the drivers.</li></ul></section><section><h2>By route</h2><p>The cost per completed task of each route present in both periods.</p><div class="scroll"><table><thead><tr><th scope="col">Route</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th><th scope="col">Share of spend before</th><th scope="col">Share after</th></tr></thead><tbody><tr><td>support-agent</td><td>$0.0218</td><td>$0.0145</td><td>-33%</td><td>100%</td><td>100%</td></tr></tbody></table></div></section><section><h2>Model mix</h2><p>Share of spend.</p><div class="scroll"><table><thead><tr><th scope="col">Model</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody><tr><td>gemini-4-hydrogen</td><td>100%</td><td>100%</td></tr></tbody></table></div></section><section><h2>Notes</h2><ul class="notes"><li>Both periods are priced with the same list-price table, so provider price changes are not counted as savings or losses.</li><li>The after period covers under a day, so no 30-day figure is given.</li></ul></section><footer>Made with cost-profiler. Both periods are priced at the same list prices from the token counts in the input.</footer></main></body></html>

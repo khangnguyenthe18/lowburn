@@ -32,6 +32,8 @@ def _signed(value: float | None) -> str:
 def _verdict_text(c: Comparison) -> str:
     interval = c.low is not None
     if c.quality.status == QUALITY_DROPPED:
+        if c.change is not None and c.change > 0:
+            return "Worse on both counts: cost went up and task success fell by more than the noise."
         return ("Not a saving: task success fell by more than the noise, so the cheaper period "
                 "did less of the work.")
     if c.verdict == SAVED:
@@ -91,28 +93,38 @@ def largest_driver_text(sc: SpendChange) -> str | None:
             f"{signed_usd(r.unit)} from cost per request{mostly})")
 
 
-def _spend_change_lines(sc: SpendChange | None) -> list[str]:
-    if sc is None or not sc.routes:
-        return []
-    lines = ["", "## What changed spend", "", spend_change_summary(sc), "",
-             f"| Route | Requests {sc.basis} | Cost per request | From volume | From cost per request | "
-             "Largest part of the cost-per-request change | Inside the requests |",
-             "|---|---:|---:|---:|---:|---|---|"]
+DRIVER_HEADERS = ["Route", "Requests", "Cost per request", "From volume", "From cost per request",
+                  "Largest part of the cost-per-request change", "Inside the requests"]
+DRIVER_METHOD = ("Volume is (requests after - requests before) x cost per request before; cost per request is "
+                 "requests after x the change in cost per request. The two add up to the route's change. Both "
+                 "periods use the same price table, so list-price changes are not among the drivers.")
+
+
+def driver_rows(sc: SpendChange) -> list[list[str]]:
+    """The largest TOP_DRIVERS routes, then one row for the rest."""
+    rows = []
     for r in sc.routes[:TOP_DRIVERS]:
         unit_before = _usd(r.before.cost_per_request) if r.before.requests else "-"
         unit_after = _usd(r.after.cost_per_request) if r.after.requests else "-"
         main = r.main_component
-        lines.append(f"| {r.route} | {r.requests_before:,.0f} -> {r.requests_after:,.0f} | {unit_before} -> "
-                     f"{unit_after} | {signed_usd(r.volume)} | {signed_usd(r.unit)} | "
-                     f"{f'{main[0]} {signed_usd(main[1])}' if main else '-'} | {driver_detail(r)} |")
+        rows.append([r.route, f"{r.requests_before:,.0f} -> {r.requests_after:,.0f}", f"{unit_before} -> {unit_after}",
+                     signed_usd(r.volume), signed_usd(r.unit), f"{main[0]} {signed_usd(main[1])}" if main else "-",
+                     driver_detail(r)])
     rest = sc.routes[TOP_DRIVERS:]
     if rest:
-        lines.append(f"| {len(rest)} other routes | | | {signed_usd(sum(r.volume for r in rest))} | "
-                     f"{signed_usd(sum(r.unit for r in rest))} | | |")
-    lines += ["", "Volume is (requests after - requests before) x cost per request before; cost per request is "
-              "requests after x the change in cost per request. The two add up to the route's change. Both "
-              "periods use the same price table, so list-price changes are not among the drivers."]
-    return lines
+        rows.append([f"{len(rest)} other routes", "", "", signed_usd(sum(r.volume for r in rest)),
+                     signed_usd(sum(r.unit for r in rest)), "", ""])
+    return rows
+
+
+def _spend_change_lines(sc: SpendChange | None) -> list[str]:
+    if sc is None or not sc.routes:
+        return []
+    head = [f"Requests {sc.basis}" if h == "Requests" else h for h in DRIVER_HEADERS]
+    lines = ["", "## What changed spend", "", spend_change_summary(sc), "",
+             "| " + " | ".join(head) + " |", "|---|---:|---:|---:|---:|---|---|"]
+    lines += ["| " + " | ".join(row) + " |" for row in driver_rows(sc)]
+    return lines + ["", DRIVER_METHOD]
 
 
 def spend_change_dict(sc: SpendChange | None) -> dict[str, Any] | None:
