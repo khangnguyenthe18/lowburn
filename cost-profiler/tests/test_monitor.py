@@ -118,7 +118,8 @@ def test_task_success_drop_is_critical_and_saving_is_info(table, make_record):
     assert _levels(alerts, "quality") == [CRITICAL]
     held = build_profile(_tasks(make_record, 40, [0.55, 0.6, 0.65], prefix="h"), table)
     alerts, _ = run_checks(held, Settings(), before, today=TODAY)
-    assert _levels(alerts) == [INFO] and "a saving held" in alerts[0].message
+    assert [(a.level, a.check) for a in alerts] == [(INFO, "baseline"), (INFO, "spend-change")]
+    assert "a saving held" in alerts[0].message and alerts[1].message.startswith("Spend per ")
 
 
 def test_small_rise_without_interval_warns_and_new_model_is_reported(table, make_record):

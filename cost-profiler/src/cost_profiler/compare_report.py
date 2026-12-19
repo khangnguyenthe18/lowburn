@@ -14,7 +14,10 @@ from .compare import (
     Comparison,
     UnitCost,
 )
-from .report import _pct, _period_text, _usd
+from .drivers import BOTH, NEW, RouteChange, SpendChange, spend_change
+from .report import _pct, _period_text, _tokens, _usd
+
+TOP_DRIVERS = 8
 
 METRIC_TEXT = {
     PER_TASK: "cost per completed task (all task spend, failures included, divided by tasks that succeeded)",
@@ -47,6 +50,87 @@ def _units(c: Comparison, unit: UnitCost) -> str:
     return f"{unit.units:,} {noun}"
 
 
+def signed_usd(value: float) -> str:
+    text = _usd(abs(value))
+    return f"-{text}" if value < 0 else f"+{text}"
+
+
+def _per_request_tokens(stats) -> int:
+    return round(stats.input_tokens / stats.requests) if stats.requests else 0
+
+
+def driver_detail(r: RouteChange) -> str:
+    """What changed inside a route's requests, in tokens."""
+    if r.status == NEW:
+        return "new route"
+    if r.status != BOTH:
+        return "no longer called"
+    b, a = r.before, r.after
+    parts = [f"input {_tokens(_per_request_tokens(b))} -> {_tokens(_per_request_tokens(a))} per request",
+             f"cache hit {_pct(b.cache_hit_rate)} -> {_pct(a.cache_hit_rate)}",
+             f"output {_tokens(round(b.output_tokens / b.requests))} -> {_tokens(round(a.output_tokens / a.requests))}"]
+    return "; ".join(parts)
+
+
+def spend_change_summary(sc: SpendChange) -> str:
+    relative = f", {sc.relative:+.0%}" if sc.relative is not None else ""
+    return (f"Spend {sc.basis}: {_usd(sc.spend_before)} before, {_usd(sc.spend_after)} after "
+            f"({signed_usd(sc.change)}{relative}). More or fewer requests account for {signed_usd(sc.volume)}; "
+            f"cost per request for {signed_usd(sc.unit)}.")
+
+
+def largest_driver_text(sc: SpendChange) -> str | None:
+    if not sc.routes or not sc.routes[0].total:
+        return None
+    r = sc.routes[0]
+    if r.status != BOTH:
+        return f"route '{r.route}' ({signed_usd(r.total)}, {driver_detail(r)})"
+    main = r.main_component
+    mostly = f", mostly {main[0]}" if main and r.unit else ""
+    return (f"route '{r.route}' ({signed_usd(r.total)}: {signed_usd(r.volume)} from volume, "
+            f"{signed_usd(r.unit)} from cost per request{mostly})")
+
+
+def _spend_change_lines(sc: SpendChange | None) -> list[str]:
+    if sc is None or not sc.routes:
+        return []
+    lines = ["", "## What changed spend", "", spend_change_summary(sc), "",
+             f"| Route | Requests {sc.basis} | Cost per request | From volume | From cost per request | "
+             "Largest part of the cost-per-request change | Inside the requests |",
+             "|---|---:|---:|---:|---:|---|---|"]
+    for r in sc.routes[:TOP_DRIVERS]:
+        unit_before = _usd(r.before.cost_per_request) if r.before.requests else "-"
+        unit_after = _usd(r.after.cost_per_request) if r.after.requests else "-"
+        main = r.main_component
+        lines.append(f"| {r.route} | {r.requests_before:,.0f} -> {r.requests_after:,.0f} | {unit_before} -> "
+                     f"{unit_after} | {signed_usd(r.volume)} | {signed_usd(r.unit)} | "
+                     f"{f'{main[0]} {signed_usd(main[1])}' if main else '-'} | {driver_detail(r)} |")
+    rest = sc.routes[TOP_DRIVERS:]
+    if rest:
+        lines.append(f"| {len(rest)} other routes | | | {signed_usd(sum(r.volume for r in rest))} | "
+                     f"{signed_usd(sum(r.unit for r in rest))} | | |")
+    lines += ["", "Volume is (requests after - requests before) x cost per request before; cost per request is "
+              "requests after x the change in cost per request. The two add up to the route's change. Both "
+              "periods use the same price table, so list-price changes are not among the drivers."]
+    return lines
+
+
+def spend_change_dict(sc: SpendChange | None) -> dict[str, Any] | None:
+    if sc is None:
+        return None
+
+    def route(r: RouteChange) -> dict[str, Any]:
+        return {"route": r.route, "status": r.status, "requests_before": r.requests_before,
+                "requests_after": r.requests_after, "cost_per_request_before_usd": r.before.cost_per_request,
+                "cost_per_request_after_usd": r.after.cost_per_request, "volume_usd": r.volume,
+                "cost_per_request_effect_usd": r.unit, "components_usd": r.components,
+                "cache_hit_before": r.before.cache_hit_rate, "cache_hit_after": r.after.cache_hit_rate}
+
+    return {"basis": sc.basis, "before_usd": sc.spend_before, "after_usd": sc.spend_after,
+            "change_usd": sc.change, "volume_usd": sc.volume, "cost_per_request_effect_usd": sc.unit,
+            "routes": [route(r) for r in sc.routes]}
+
+
 def render_compare_markdown(c: Comparison, title: str = "Savings statement") -> str:
     q = c.quality
     interval = (f" (95% interval {_signed(c.low)} to {_signed(c.high)})"
@@ -72,6 +156,7 @@ def render_compare_markdown(c: Comparison, title: str = "Savings statement") -> 
         monthly = f"; {_usd(c.monthly_savings)} per 30 days" if c.monthly_savings is not None else ""
         lines.append(f"- **Saved at the after period's volume:** {_usd(c.period_savings)} in the "
                      f"period{monthly} (before unit cost minus after unit cost, times after units)")
+    lines += _spend_change_lines(spend_change(c.before_profile, c.after_profile))
     if c.by_route:
         lines += [
             "",
@@ -125,6 +210,7 @@ def render_compare_json(c: Comparison) -> str:
             for r in c.by_route
         ],
         "model_share": [{"model": m, "before": b, "after": a} for m, b, a in c.model_share],
+        "spend_change": spend_change_dict(spend_change(c.before_profile, c.after_profile)),
         "notes": c.notes,
     }
     return json.dumps(doc, indent=2)

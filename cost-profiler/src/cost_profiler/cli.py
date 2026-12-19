@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from datetime import date
 from pathlib import Path
@@ -27,6 +28,7 @@ from .monitor import (
     Settings,
     exit_code,
     load_settings,
+    render_check_github,
     render_check_json,
     render_check_markdown,
     run_checks,
@@ -89,6 +91,9 @@ def _parser() -> argparse.ArgumentParser:
                        help="allowed rise in unit cost against the baseline, as a fraction (default 0.10)")
     check.add_argument("--fail-on", choices=("critical", "warning", "never"), default="critical",
                        help="which alerts make the command exit with status 1 (default: critical)")
+    check.add_argument("--github", action="store_true",
+                       help="for GitHub Actions: print alerts as annotations and append the Markdown "
+                            "report to the job summary ($GITHUB_STEP_SUMMARY)")
     _common(check, "Cost check")
     return parser
 
@@ -168,14 +173,31 @@ def _settings(args: argparse.Namespace) -> Settings:
 
 
 def run_check(args: argparse.Namespace) -> tuple[str, int]:
+    if args.github and (args.json or args.output):
+        raise InputError("--github prints annotations to stdout; leave out --json and -o")
     settings = _settings(args)
     table = load_price_table(args.pricing)
     current = _profile(args.files, args.format, table)
     baseline = _profile(args.baseline, args.format, table) if args.baseline else None
     alerts, _ = run_checks(current, settings, baseline, today=date.today())
+    if args.github:
+        _append_job_summary(render_check_markdown(current, alerts, title=args.title))
+        return render_check_github(alerts, title=args.title), exit_code(alerts, args.fail_on)
     output = (render_check_json(current, alerts) if args.json
               else render_check_markdown(current, alerts, title=args.title))
     return output, exit_code(alerts, args.fail_on)
+
+
+def _append_job_summary(markdown: str) -> None:
+    """Append to the file GitHub Actions names in GITHUB_STEP_SUMMARY; nothing outside Actions."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(markdown + "\n")
+    except OSError as exc:
+        raise InputError(f"cannot write the job summary to {path}: {exc}") from exc
 
 
 COMMANDS = {"report": run_report, "compare": run_compare, "baseline": run_baseline, "check": run_check}

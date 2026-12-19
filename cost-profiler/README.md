@@ -215,6 +215,15 @@ rate); a smaller fall is reported as "lower, within noise". It also lists the
 change per route present in both periods and the model mix. Aggregated exports give a point
 estimate without an interval; the statement says so.
 
+**What changed spend** explains the bill, not the unit cost. Both periods are put on a 30-day
+basis (or compared as totals when one covers under a day), and each route's change is split into
+volume, `(requests after - requests before) x cost per request before`, and cost per request,
+`requests after x change in cost per request`; the two add up to the route's change exactly. The
+cost-per-request part is split by component (uncached input, cache writes, cache reads, output,
+web search), and each route shows input tokens per request, cache hit rate and output tokens per
+request before and after. Routes only in one period are marked new or gone. `check --baseline`
+adds the same summary as an info alert, naming the largest driver.
+
 ## Monitoring (`baseline` and `check`)
 
 `baseline FILES -o baseline.json` saves a period's token counts and labels (no prompts, no
@@ -227,8 +236,9 @@ prices) so it can be compared after the raw logs are gone. `check FILES` then ra
 | Task success against the baseline | critical when it fell beyond the noise; warning when lower within it |
 | Route unit cost above `max_regression`; models new since the baseline | warning; info |
 | Spend rising and its trend passing the total budget's top alert level while the flat projection has not (needs 12+ calendar days) | warning |
-| Unusual days, naming the customers far above their own usual day on it | warning |
-| A customer's costliest day far above their own usual day while the daily total looks normal (a week of active days; the jump must be at least a quarter of a typical day's total), with how much came from more requests and how much from costlier ones | warning |
+| Unusual days, naming the customers and routes far above their own usual day on it | warning |
+| A customer's or route's costliest day far above its own usual day while the daily total looks normal (a week of active days; the jump must be at least a quarter of a typical day's total), with how much came from more requests and how much from costlier ones | warning |
+| Spend against the baseline split into volume and cost per request, with the largest driver | info |
 | Unpriced models, stale or superseded prices | warning |
 
 The output is Markdown (or `--json`); the exit status is 1 when an alert at `--fail-on` level
@@ -245,6 +255,28 @@ acct-01 = 200
 [checks]
 max_regression = 0.10
 stale_price_days = 60
+```
+
+In GitHub Actions, `check --github` prints each alert as an annotation (critical as an error,
+warning as a warning, info as a notice) and appends the Markdown report to the job summary
+(`$GITHUB_STEP_SUMMARY`); the exit status still follows `--fail-on`. A scheduled run:
+
+```yaml
+name: LLM cost check
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Fetch the last period's usage logs into usage/ here (from your log store or a provider export).
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install ./cost-profiler
+          .venv/bin/cost-profiler check usage/*.jsonl --baseline baseline.json --config lowburn.toml --github
 ```
 
 ## Customer margin and CSV export

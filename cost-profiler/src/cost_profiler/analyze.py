@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
@@ -234,43 +235,46 @@ def _spike_threshold(values: list[float]) -> tuple[float, float] | None:
 
 
 @dataclass
-class CustomerSpike:
-    customer: str
+class SliceSpike:
+    """A customer's or route's costliest day, far above its own typical day."""
+
+    name: str
     day: date
     cost: float
-    median: float           # the customer's median active day
+    median: float           # the slice's median active day
     requests: int
     median_requests: float
-    top_route: str | None
+    top: str | None         # the largest route (for a customer) or model (for a route) that day
 
     @property
     def ratio(self) -> float:
         return self.cost / self.median
 
 
-def customer_spikes(profile: Profile) -> list[CustomerSpike]:
-    """Each customer's costliest day, when it is far above that customer's own typical day (the
-    unusual_days rule over the days the customer had traffic). Needs a week of active days and an
-    excess over the customer's median of at least CUSTOMER_SPIKE_MIN_SHARE of a typical day's total
-    spend, so tiny customers do not alert. Largest excess first."""
+def _slice_spikes(profile: Profile, name_of: Callable[[UsageRecord], str | None],
+                  top_of: Callable[[PricedRecord], str | None]) -> list[SliceSpike]:
+    """Each slice's costliest day, when it is far above that slice's own typical day (the
+    unusual_days rule over the days the slice had traffic). Needs a week of active days and an
+    excess over the slice's median of at least CUSTOMER_SPIKE_MIN_SHARE of a typical day's total
+    spend, so tiny slices do not alert. Largest excess first."""
     cost: dict[str, dict[date, float]] = defaultdict(lambda: defaultdict(float))
     calls: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
-    routes: dict[tuple[str, date], Counter] = defaultdict(Counter)
+    tops: dict[tuple[str, date], Counter] = defaultdict(Counter)
     for item in profile.priced:
-        record = item.record
-        if record.customer is None or record.start is None:
+        name = name_of(item.record)
+        if name is None or item.record.start is None:
             continue
-        day = record.start.date()
-        cost[record.customer][day] += item.cost.total
-        calls[record.customer][day] += record.requests
-        if record.route:
-            routes[(record.customer, day)][record.route] += item.cost.total
+        day = item.record.start.date()
+        cost[name][day] += item.cost.total
+        calls[name][day] += item.record.requests
+        if top := top_of(item):
+            tops[(name, day)][top] += item.cost.total
     daily_total = list(daily_spend(profile).values())
     if not daily_total:
         return []
     floor = statistics.median(daily_total) * CUSTOMER_SPIKE_MIN_SHARE
     spikes = []
-    for customer, daily in cost.items():
+    for name, daily in cost.items():
         if len(daily) < MIN_DAYS_FOR_SPIKES:
             continue
         rule = _spike_threshold(list(daily.values()))
@@ -280,12 +284,19 @@ def customer_spikes(profile: Profile) -> list[CustomerSpike]:
         day, spent = max(daily.items(), key=lambda kv: kv[1])
         if spent <= threshold or spent - median < floor:
             continue
-        top = routes[(customer, day)].most_common(1)
-        spikes.append(CustomerSpike(customer=customer, day=day, cost=spent, median=median,
-                                    requests=calls[customer][day],
-                                    median_requests=statistics.median(calls[customer].values()),
-                                    top_route=top[0][0] if top else None))
+        top = tops[(name, day)].most_common(1)
+        spikes.append(SliceSpike(name=name, day=day, cost=spent, median=median, requests=calls[name][day],
+                                 median_requests=statistics.median(calls[name].values()),
+                                 top=top[0][0] if top else None))
     return sorted(spikes, key=lambda s: -(s.cost - s.median))
+
+
+def customer_spikes(profile: Profile) -> list[SliceSpike]:
+    return _slice_spikes(profile, lambda r: r.customer, lambda item: item.record.route)
+
+
+def route_spikes(profile: Profile) -> list[SliceSpike]:
+    return _slice_spikes(profile, lambda r: r.route, lambda item: item.price_key)
 
 
 @dataclass

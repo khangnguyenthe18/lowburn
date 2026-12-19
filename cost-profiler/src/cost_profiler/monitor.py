@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from .analyze import CustomerSpike, Profile, Stats, customer_spikes, spend_trend, unusual_days
+from .analyze import Profile, SliceSpike, Stats, customer_spikes, route_spikes, spend_trend, unusual_days
 from .compare import (
     COST_UP,
     QUALITY_DROPPED,
@@ -24,6 +24,8 @@ from .compare import (
     Comparison,
     compare,
 )
+from .compare_report import largest_driver_text, spend_change_summary
+from .drivers import spend_change
 from .models import InputError
 from .pricing import STALE_PRICE_DAYS, stale_price_note
 from .report import _pct, _period_text, _usd, trend_dict, trend_text
@@ -186,34 +188,45 @@ MAX_CUSTOMER_SPIKES = 5
 CUSTOMERS_PER_SPIKE_DAY = 3
 
 
-def _customer_spike_alert(spike: CustomerSpike) -> Alert:
+_SLICES = (  # (check name, noun, "their/its", what the top value is)
+    ("customer-spike", "Customer", "their", "largest route"),
+    ("route-spike", "Route", "its", "largest model"),
+)
+
+
+def _slice_spike_alert(spike: SliceSpike, check: str, noun: str, owner: str, top_label: str) -> Alert:
     volume = spike.requests / spike.median_requests if spike.median_requests else None
     mix = (f" ({volume:.1f}x), so cost per request was about {spike.ratio / volume:.1f}x usual" if volume else "")
-    return Alert(WARNING, "customer-spike",
-                 f"Customer '{spike.customer}' spent {_usd(spike.cost)} on {spike.day.isoformat()}, "
-                 f"{spike.ratio:.1f}x their median day ({_usd(spike.median)}), with {spike.requests:,} requests "
-                 f"against a median of {spike.median_requests:,.0f}{mix}; largest route {spike.top_route or '-'}. "
+    return Alert(WARNING, check,
+                 f"{noun} '{spike.name}' spent {_usd(spike.cost)} on {spike.day.isoformat()}, "
+                 f"{spike.ratio:.1f}x {owner} median day ({_usd(spike.median)}), with {spike.requests:,} requests "
+                 f"against a median of {spike.median_requests:,.0f}{mix}; {top_label} {spike.top or '-'}. "
                  "Hidden in the daily total. Check for a runaway loop, abuse, or a large legitimate job.")
 
 
 def _spike_alerts(profile: Profile) -> list[Alert]:
-    """Unusual days for total spend, naming the customers far above their own usual day; then
-    customer spikes on other days, which the total hides."""
+    """Unusual days for total spend, naming the customers and routes far above their own usual day;
+    then customer and route spikes on other days, which the total hides."""
     days = unusual_days(profile)
-    by_day: dict[date, list[CustomerSpike]] = {}
-    for spike in customer_spikes(profile):
-        by_day.setdefault(spike.day, []).append(spike)
+    found = (customer_spikes(profile), route_spikes(profile))
+    by_day: list[dict[date, list[SliceSpike]]] = [{}, {}]
+    for index, spikes in enumerate(found):
+        for spike in spikes:
+            by_day[index].setdefault(spike.day, []).append(spike)
     alerts = []
     for d in days:
         message = (f"{d.day.isoformat()} spent {_usd(d.cost)}, {d.ratio_to_median:.1f}x the median day; largest "
                    f"route {d.top_route or '-'}, largest model {d.top_model}.")
-        drivers = by_day.pop(d.day, [])[:CUSTOMERS_PER_SPIKE_DAY]
-        if drivers:
-            message += " Customers far above their usual day: " + ", ".join(
-                f"{s.customer} ({_usd(s.cost)}, {s.ratio:.1f}x)" for s in drivers) + "."
+        for index, (_, noun, _, _) in enumerate(_SLICES):
+            drivers = by_day[index].pop(d.day, [])[:CUSTOMERS_PER_SPIKE_DAY]
+            if drivers:
+                message += f" {noun}s far above their usual day: " + ", ".join(
+                    f"{s.name} ({_usd(s.cost)}, {s.ratio:.1f}x)" for s in drivers) + "."
         alerts.append(Alert(WARNING, "spike", message))
-    hidden = sorted((s for spikes in by_day.values() for s in spikes), key=lambda s: -(s.cost - s.median))
-    return alerts + [_customer_spike_alert(s) for s in hidden[:MAX_CUSTOMER_SPIKES]]
+    for index, (check, noun, owner, top_label) in enumerate(_SLICES):
+        hidden = sorted((s for spikes in by_day[index].values() for s in spikes), key=lambda s: -(s.cost - s.median))
+        alerts += [_slice_spike_alert(s, check, noun, owner, top_label) for s in hidden[:MAX_CUSTOMER_SPIKES]]
+    return alerts
 
 
 def _data_alerts(profile: Profile, settings: Settings, today: date) -> list[Alert]:
@@ -228,6 +241,15 @@ def _data_alerts(profile: Profile, settings: Settings, today: date) -> list[Aler
     return alerts
 
 
+def _spend_change_alert(baseline: Profile, current: Profile) -> list[Alert]:
+    sc = spend_change(baseline, current)
+    if sc is None:
+        return []
+    driver = largest_driver_text(sc)
+    largest = f" Largest driver: {driver}." if driver else ""
+    return [Alert(INFO, "spend-change", spend_change_summary(sc) + largest)]
+
+
 def run_checks(current: Profile, settings: Settings, baseline: Profile | None = None,
                today: date | None = None) -> tuple[list[Alert], Comparison | None]:
     today = today or date.today()
@@ -235,6 +257,7 @@ def run_checks(current: Profile, settings: Settings, baseline: Profile | None = 
     comparison = compare(baseline, current) if baseline is not None else None
     if comparison is not None:
         alerts += _regression_alerts(comparison, settings)
+        alerts += _spend_change_alert(baseline, current)
     alerts += _data_alerts(current, settings, today)
     return sorted(alerts, key=lambda a: LEVEL_ORDER[a.level]), comparison
 
@@ -267,6 +290,26 @@ def render_check_json(profile: Profile, alerts: list[Alert]) -> str:
         "trend": trend_dict(spend_trend(profile)),
         "alerts": [{"level": a.level, "check": a.check, "message": a.message} for a in alerts],
     }, indent=2)
+
+
+_ANNOTATION = {CRITICAL: "error", WARNING: "warning", INFO: "notice"}
+
+
+def _escape_data(text: str) -> str:
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _escape_property(text: str) -> str:
+    return _escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+def render_check_github(alerts: list[Alert], title: str = "Cost check") -> str:
+    """One GitHub Actions workflow command per alert (error, warning or notice), so alerts show
+    as annotations on the run. With no alerts, one notice says so."""
+    if not alerts:
+        return f"::notice title={_escape_property(title)}::No alerts.\n"
+    return "".join(f"::{_ANNOTATION[a.level]} title={_escape_property(f'{title}: {a.check}')}::"
+                   f"{_escape_data(a.message)}\n" for a in alerts)
 
 
 def exit_code(alerts: list[Alert], fail_on: str) -> int:

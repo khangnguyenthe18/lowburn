@@ -211,7 +211,7 @@ def _customer_days(table, spike_dollars, *, days=10, spike_calls=3):
 def test_a_spike_hidden_in_the_daily_total_gets_its_own_alert(table):
     profile = _customer_days(table, 6)
     [spike] = customer_spikes(profile)
-    assert (spike.customer, spike.day, spike.requests, spike.top_route) == ("small", date(2026, 12, 5), 3, "agent")
+    assert (spike.name, spike.day, spike.requests, spike.top) == ("small", date(2026, 12, 5), 3, "agent")
     assert spike.ratio == pytest.approx(6.0)
     alerts, _ = run_checks(profile, Settings(), today=TODAY)
     [alert] = [a for a in alerts if a.check == "customer-spike"]
