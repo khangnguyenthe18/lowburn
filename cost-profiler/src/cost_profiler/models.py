@@ -47,6 +47,9 @@ class UsageRecord(BaseModel):
     task_success: bool | None = None
     # The end customer, user or tenant the request served, for unit cost per customer.
     customer: str | None = None
+    # Prompt fingerprint (see prompts.py): size in UTF-8 bytes and one hash per block. No text.
+    prompt_bytes: NonNegativeInt | None = None
+    prompt_blocks: tuple[str, ...] = ()
 
     @property
     def cache_write_tokens(self) -> int:

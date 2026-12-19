@@ -3,9 +3,11 @@
   "sources": [
     "https://platform.claude.com/docs/en/about-claude/pricing",
     "https://ai.google.dev/gemini-api/docs/pricing",
-    "https://ai.google.dev/gemini-api/docs/caching"
+    "https://ai.google.dev/gemini-api/docs/caching",
+    "https://developers.openai.com/api/docs/pricing",
+    "https://developers.openai.com/api/docs/guides/prompt-caching"
   ],
-  "notes": "USD per million tokens, list prices. Claude: Claude API first-party; Bedrock and Vertex price separately and are not covered. Gemini: Gemini Developer API paid tier (Standard), text input; audio input, explicit-cache storage per hour, grounding and the free tier are not modeled. Gemini implicit caching reports no cache writes, so cache_write rates equal input. valid_until marks rates with an announced change. Add other providers with --pricing.",
+  "notes": "USD per million tokens, list prices. Claude: Claude API first-party; Bedrock and Vertex price separately and are not covered. Gemini: Gemini Developer API paid tier (Standard), text input; audio input, explicit-cache storage per hour, grounding and the free tier are not modeled. Gemini implicit caching reports no cache writes, so cache_write rates equal input. OpenAI (rates checked 2026-12-19): Standard tier, short-context rates up to 272K input tokens and Long rates above; cache writes are billed for GPT-5.6 and later (30m and 12h retention) and priced as input for earlier models; models listed without a cached rate get no cache discount; Flex, Fast, Ultrafast, background-request and data-residency rates are not modeled, and batch rows use the 50% batch discount, which matches OpenAI's published gpt-5.4 batch rates. valid_until marks rates with an announced change. Add other providers with --pricing.",
   "batch_discount": 0.5,
   "providers": {
     "anthropic": {"web_search_usd_per_1k": 10.0}
@@ -42,6 +44,30 @@
     "gemini-3.1-flash-lite": {"provider": "google", "min_cache_tokens": 4096, "input": 0.25, "cache_write_short": 0.25, "cache_write_long": 0.25, "cache_read": 0.025, "output": 1.5},
     "gemini-3.1-pro-preview":{"provider": "google", "min_cache_tokens": 4096, "input": 2.0, "cache_write_short": 2.0, "cache_write_long": 2.0, "cache_read": 0.2, "output": 12.0, "long_context": {"threshold_input_tokens": 200000, "input": 4.0, "cache_write_short": 4.0, "cache_write_long": 4.0, "cache_read": 0.4, "output": 18.0}},
     "gemini-3-flash-preview":{"provider": "google", "min_cache_tokens": 4096, "input": 0.5, "cache_write_short": 0.5, "cache_write_long": 0.5, "cache_read": 0.05, "output": 3.0},
-    "gemini-2.5-flash-lite": {"provider": "google", "min_cache_tokens": 2048, "input": 0.1, "cache_write_short": 0.1, "cache_write_long": 0.1, "cache_read": 0.01, "output": 0.4}
+    "gemini-2.5-flash-lite": {"provider": "google", "min_cache_tokens": 2048, "input": 0.1, "cache_write_short": 0.1, "cache_write_long": 0.1, "cache_read": 0.01, "output": 0.4},
+    "gpt-6.3-astra":    {"provider": "openai", "min_cache_tokens": 1024, "input": 8.0, "cache_write_short": 10.0, "cache_write_long": 20.0, "cache_read": 0.4, "output": 40.0, "long_context": {"threshold_input_tokens": 272000, "input": 16.0, "cache_write_short": 20.0, "cache_write_long": 40.0, "cache_read": 0.8, "output": 60.0}},
+    "gpt-6.2-astra":    {"provider": "openai", "min_cache_tokens": 1024, "input": 8.0, "cache_write_short": 10.0, "cache_write_long": 20.0, "cache_read": 0.4, "output": 40.0, "long_context": {"threshold_input_tokens": 272000, "input": 16.0, "cache_write_short": 20.0, "cache_write_long": 40.0, "cache_read": 0.8, "output": 60.0}},
+    "gpt-6.2-sol":      {"provider": "openai", "min_cache_tokens": 1024, "input": 2.0, "cache_write_short": 2.5, "cache_write_long": 5.0, "cache_read": 0.1, "output": 10.0, "long_context": {"threshold_input_tokens": 272000, "input": 4.0, "cache_write_short": 5.0, "cache_write_long": 10.0, "cache_read": 0.2, "output": 15.0}},
+    "gpt-6.1-terra":    {"provider": "openai", "min_cache_tokens": 1024, "input": 1.0, "cache_write_short": 1.25, "cache_write_long": 2.5, "cache_read": 0.05, "output": 5.0, "long_context": {"threshold_input_tokens": 272000, "input": 2.0, "cache_write_short": 2.5, "cache_write_long": 5.0, "cache_read": 0.1, "output": 7.5}},
+    "gpt-6.1-sol":      {"provider": "openai", "min_cache_tokens": 1024, "input": 2.0, "cache_write_short": 2.5, "cache_write_long": 5.0, "cache_read": 0.1, "output": 10.0, "long_context": {"threshold_input_tokens": 272000, "input": 4.0, "cache_write_short": 5.0, "cache_write_long": 10.0, "cache_read": 0.2, "output": 15.0}},
+    "gpt-6-astra":      {"provider": "openai", "min_cache_tokens": 1024, "input": 10.0, "cache_write_short": 12.5, "cache_write_long": 25.0, "cache_read": 1.0, "output": 50.0, "long_context": {"threshold_input_tokens": 272000, "input": 20.0, "cache_write_short": 25.0, "cache_write_long": 50.0, "cache_read": 2.0, "output": 75.0}},
+    "gpt-6-sol":        {"provider": "openai", "min_cache_tokens": 1024, "input": 2.0, "cache_write_short": 2.5, "cache_write_long": 5.0, "cache_read": 0.2, "output": 10.0, "long_context": {"threshold_input_tokens": 272000, "input": 4.0, "cache_write_short": 5.0, "cache_write_long": 10.0, "cache_read": 0.4, "output": 15.0}},
+    "gpt-6-luna":       {"provider": "openai", "min_cache_tokens": 1024, "input": 0.1, "cache_write_short": 0.125, "cache_write_long": 0.25, "cache_read": 0.01, "output": 0.5, "long_context": {"threshold_input_tokens": 272000, "input": 0.2, "cache_write_short": 0.25, "cache_write_long": 0.5, "cache_read": 0.02, "output": 0.75}},
+    "gpt-5.6-sol":      {"provider": "openai", "min_cache_tokens": 1024, "input": 5.0, "cache_write_short": 6.25, "cache_write_long": 12.5, "cache_read": 0.5, "output": 30.0, "long_context": {"threshold_input_tokens": 272000, "input": 10.0, "cache_write_short": 12.5, "cache_write_long": 25.0, "cache_read": 1.0, "output": 45.0}},
+    "gpt-5.6-terra":    {"provider": "openai", "min_cache_tokens": 1024, "input": 2.0, "cache_write_short": 2.5, "cache_write_long": 5.0, "cache_read": 0.2, "output": 12.0, "long_context": {"threshold_input_tokens": 272000, "input": 4.0, "cache_write_short": 5.0, "cache_write_long": 10.0, "cache_read": 0.4, "output": 18.0}},
+    "gpt-5.6-luna":     {"provider": "openai", "min_cache_tokens": 1024, "input": 0.2, "cache_write_short": 0.25, "cache_write_long": 0.5, "cache_read": 0.02, "output": 1.2, "long_context": {"threshold_input_tokens": 272000, "input": 0.4, "cache_write_short": 0.5, "cache_write_long": 1.0, "cache_read": 0.04, "output": 1.8}},
+    "gpt-5.5":          {"provider": "openai", "input": 5.0, "cache_write_short": 5.0, "cache_write_long": 5.0, "cache_read": 0.5, "output": 30.0, "long_context": {"threshold_input_tokens": 272000, "input": 10.0, "cache_write_short": 10.0, "cache_write_long": 10.0, "cache_read": 1.0, "output": 45.0}},
+    "gpt-5.5-pro":      {"provider": "openai", "input": 30.0, "cache_write_short": 30.0, "cache_write_long": 30.0, "cache_read": 30.0, "output": 180.0, "long_context": {"threshold_input_tokens": 272000, "input": 60.0, "cache_write_short": 60.0, "cache_write_long": 60.0, "cache_read": 60.0, "output": 270.0}},
+    "gpt-5.4":          {"provider": "openai", "input": 2.5, "cache_write_short": 2.5, "cache_write_long": 2.5, "cache_read": 0.25, "output": 15.0, "long_context": {"threshold_input_tokens": 272000, "input": 5.0, "cache_write_short": 5.0, "cache_write_long": 5.0, "cache_read": 0.5, "output": 22.5}},
+    "gpt-5.4-pro":      {"provider": "openai", "input": 30.0, "cache_write_short": 30.0, "cache_write_long": 30.0, "cache_read": 30.0, "output": 180.0, "long_context": {"threshold_input_tokens": 272000, "input": 60.0, "cache_write_short": 60.0, "cache_write_long": 60.0, "cache_read": 60.0, "output": 270.0}},
+    "gpt-5.4-mini":     {"provider": "openai", "input": 0.75, "cache_write_short": 0.75, "cache_write_long": 0.75, "cache_read": 0.075, "output": 4.5},
+    "gpt-5.4-nano":     {"provider": "openai", "input": 0.2, "cache_write_short": 0.2, "cache_write_long": 0.2, "cache_read": 0.02, "output": 1.25},
+    "gpt-5.2":          {"provider": "openai", "input": 1.75, "cache_write_short": 1.75, "cache_write_long": 1.75, "cache_read": 0.175, "output": 14.0},
+    "gpt-5.2-pro":      {"provider": "openai", "input": 21.0, "cache_write_short": 21.0, "cache_write_long": 21.0, "cache_read": 21.0, "output": 168.0},
+    "gpt-5.1":          {"provider": "openai", "input": 1.25, "cache_write_short": 1.25, "cache_write_long": 1.25, "cache_read": 0.125, "output": 10.0},
+    "gpt-4.1":          {"provider": "openai", "input": 2.0, "cache_write_short": 2.0, "cache_write_long": 2.0, "cache_read": 0.5, "output": 8.0},
+    "gpt-4.1-mini":     {"provider": "openai", "input": 0.4, "cache_write_short": 0.4, "cache_write_long": 0.4, "cache_read": 0.1, "output": 1.6},
+    "gpt-4o":           {"provider": "openai", "input": 2.5, "cache_write_short": 2.5, "cache_write_long": 2.5, "cache_read": 1.25, "output": 10.0},
+    "gpt-4o-mini":      {"provider": "openai", "input": 0.15, "cache_write_short": 0.15, "cache_write_long": 0.15, "cache_read": 0.075, "output": 0.6}
   }
 }

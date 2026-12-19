@@ -20,6 +20,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
+from ..prompts import prompt_fields
 from .request_log import _guess_provider, _time
 
 GENERATION = "GENERATION"
@@ -94,6 +95,7 @@ def observation_record(obs: dict) -> UsageRecord | None:
         task_id=_get(obs, "traceId", "trace_id") or None,
         customer=str(customer) if customer else None,
         **_buckets(usage),
+        **prompt_fields(obs.get("input")),
     )
 
 

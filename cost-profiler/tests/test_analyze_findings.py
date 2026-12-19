@@ -35,9 +35,9 @@ def test_monthly_factor_needs_a_full_day(table, make_record):
 
 
 def test_unpriced_models_are_counted_not_guessed(table, make_record):
-    profile = build_profile([make_record(model="gpt-5.1", provider="openai", requests=4,
+    profile = build_profile([make_record(model="mistral-large-3", provider="mistral", requests=4,
                                          output_tokens=M)], table)
-    assert profile.unpriced == {"gpt-5.1": 4}
+    assert profile.unpriced == {"mistral-large-3": 4}
     assert profile.total.cost.total == 0
 
 

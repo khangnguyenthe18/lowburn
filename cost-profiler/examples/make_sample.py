@@ -7,11 +7,16 @@ an imaginary helpdesk product with three LLM routes over 14 days:
                   some tasks cache; a few calls re-sent after a parse failure; a few tasks that
                   loop far longer than usual; on 2026-12-02 four tasks loop 40 times on a
                   failing tool
-  ticket-triage   one short classification call per ticket, also on claude-opus-5-5
-  nightly-digest  one long summary per account at 02:00 UTC on claude-sonnet-5-5
+  ticket-triage   one short classification call per ticket, also on claude-opus-5-5; about 30% of
+                  tickets are recurring monitoring alerts whose text is identical
+  nightly-digest  one long summary per account at 02:00 UTC on claude-sonnet-5-5; its prompt opens
+                  with the time it was generated, in front of 8,000 tokens of fixed instructions
+
+Rows of the last two routes carry a prompt fingerprint (`prompt_fp`), as an app that does not
+log prompt text would: block hashes of the synthetic prompt, never the text.
 
 Usage:
-  python examples/make_sample.py                         # writes examples/sample_requests.jsonl
+  python examples/make_sample.py                         # writes sample_requests.jsonl and sample_revenue.csv
   python examples/make_sample.py --site ../site/sample-report.html   # also renders the page
 """
 
@@ -24,6 +29,9 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from cost_profiler.prompts import fingerprint_field  # noqa: E402
+
 SEED = 7
 START = datetime(2026, 11, 23, tzinfo=UTC)   # a Monday
 DAYS = 14
@@ -33,9 +41,32 @@ WEIGHTS = [1 / (rank ** 1.1) for rank in range(1, len(ACCOUNTS) + 1)]   # a few 
 OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
 PREFIX = 7_000          # system prompt and tool definitions
 TURN_GROWTH = 900       # each turn adds the last reply and tool results
+DIGEST_STATIC_TOKENS = 8_000
+TRIAGE_STATIC_TOKENS = 1_200
+ALERTS = ["Disk usage above 90% on db-primary", "Nightly backup job failed with exit code 2",
+          "TLS certificate for api expires in 7 days", "Login failures rising for SSO users",
+          "Webhook deliveries timing out"]
+ALERT_SHARE = 0.3
+WORDS = ("account invoice refund order shipping plan seat usage export report error login "
+         "webhook policy customer ticket summary update billing renewal").split()
 NOTICE = ("Synthetic data. This report was generated from a made-up request log "
           "(cost-profiler/examples/make_sample.py) to show the report format. No client data is in it, "
           "and none of its numbers are measured results.")
+
+
+def _text(seed: str, tokens: int) -> str:
+    """Made-up words, about 4 bytes per token, the same for the same seed."""
+    rng = random.Random(seed)
+    words, size = [], 0
+    while size < tokens * 4:
+        word = rng.choice(WORDS)
+        words.append(word)
+        size += len(word) + 1
+    return " ".join(words)
+
+
+DIGEST_STATIC = _text("digest-instructions", DIGEST_STATIC_TOKENS)
+TRIAGE_STATIC = _text("triage-instructions", TRIAGE_STATIC_TOKENS)
 
 
 def _row(at: datetime, model: str, route: str, customer: str, uncached: int, output: int,
@@ -93,44 +124,71 @@ def _support_day(rng: random.Random, day: datetime, counter: list[int]) -> list[
     return rows
 
 
-def _triage_day(rng: random.Random, day: datetime) -> list[dict]:
+def _triage_day(rng: random.Random, day: datetime, prompt_rng: random.Random) -> list[dict]:
     tickets = rng.randint(30, 40) if day.weekday() >= 5 else rng.randint(70, 90)
-    return [_row(day + timedelta(hours=rng.uniform(6, 22)), OPUS, "ticket-triage",
-                 rng.choices(ACCOUNTS, WEIGHTS)[0], rng.randint(1_400, 2_200), rng.randint(20, 60))
-            for _ in range(tickets)]
+    rows = []
+    for index in range(tickets):
+        row = _row(day + timedelta(hours=rng.uniform(6, 22)), OPUS, "ticket-triage",
+                   rng.choices(ACCOUNTS, WEIGHTS)[0], rng.randint(1_400, 2_200), rng.randint(20, 60))
+        if prompt_rng.random() < ALERT_SHARE:   # a recurring alert: the same prompt every time
+            alert = prompt_rng.randrange(len(ALERTS))
+            ticket = ALERTS[alert]
+            row["usage"]["input_tokens"] = TRIAGE_STATIC_TOKENS + 12 + alert
+        else:
+            ticket = _text(f"ticket-{day:%m%d}-{index}", row["usage"]["input_tokens"] - TRIAGE_STATIC_TOKENS)
+        row["prompt_fp"] = fingerprint_field(f"{TRIAGE_STATIC}\nTicket: {ticket}")
+        rows.append(row)
+    return rows
 
 
 def _digest_day(rng: random.Random, day: datetime) -> list[dict]:
-    return [_row(day + timedelta(hours=2, minutes=index), SONNET, "nightly-digest", account,
-                 rng.randint(9_000, 15_000), rng.randint(700, 1_100))
-            for index, account in enumerate(ACCOUNTS)]
+    rows = []
+    for index, account in enumerate(ACCOUNTS):
+        at = day + timedelta(hours=2, minutes=index)
+        row = _row(at, SONNET, "nightly-digest", account, rng.randint(9_000, 15_000), rng.randint(700, 1_100))
+        data = _text(f"{account}-{day:%m%d}", row["usage"]["input_tokens"] - DIGEST_STATIC_TOKENS)
+        row["prompt_fp"] = fingerprint_field(f"Report generated {at:%Y-%m-%d %H:%M} UTC\n{DIGEST_STATIC}\n{data}")
+        rows.append(row)
+    return rows
+
+
+def revenue_rows() -> list[tuple[str, int]]:
+    """Made-up monthly plans: one enterprise account, a few teams, many small plans, and six
+    free accounts that have no revenue row at all."""
+    plans = {1: 999, 2: 199, 3: 49}
+    plans.update({n: 199 for n in range(4, 11)})
+    plans.update({n: 49 for n in range(11, 25)})
+    return [(f"acct-{n:02d}", price) for n, price in sorted(plans.items())]
 
 
 def generate(seed: int = SEED) -> list[dict]:
     rng = random.Random(seed)
+    prompt_rng = random.Random(seed + 1)   # separate, so prompts do not shift the other numbers
     counter = [0]
     rows: list[dict] = []
     for offset in range(DAYS):
         day = START + timedelta(days=offset)
-        rows += _support_day(rng, day, counter) + _triage_day(rng, day) + _digest_day(rng, day)
+        rows += _support_day(rng, day, counter) + _triage_day(rng, day, prompt_rng) + _digest_day(rng, day)
     return sorted(rows, key=lambda row: row["ts"])
 
 
 def render_site_page(log: Path, page: Path) -> None:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     from cost_profiler.adapters import load_file
     from cost_profiler.analyze import build_profile
     from cost_profiler.findings import Assumptions, find_opportunities
     from cost_profiler.html_report import render_html
+    from cost_profiler.margins import customer_margins, load_revenue
     from cost_profiler.pricing import load_price_table
 
     profile = build_profile(load_file(log), load_price_table(None))
     findings = find_opportunities(profile, Assumptions(reprice={OPUS: SONNET}))
+    margins = customer_margins(profile, load_revenue(log.with_name("sample_revenue.csv")))
     page.write_text(render_html(profile, findings, title="Sample report: a helpdesk product's LLM spend",
                                 notice=NOTICE, home=("./", "Lowburn"), web_fonts=True,
                                 description=("A sample LLM cost report on synthetic data: spend by model, route, "
                                              "customer and day, cost per completed task, and ranked savings."),
-                                canonical="https://khangnguyenthe18.github.io/lowburn/sample-report.html"),
+                                canonical="https://khangnguyenthe18.github.io/lowburn/sample-report.html",
+                                margins=margins),
                     encoding="utf-8")
 
 
@@ -142,6 +200,10 @@ def main() -> None:
     rows = generate()
     args.output.write_text("".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows), encoding="utf-8")
     print(f"wrote {len(rows):,} rows to {args.output}", file=sys.stderr)
+    revenue = args.output.with_name("sample_revenue.csv")
+    revenue.write_text("customer,monthly_revenue_usd\n" + "".join(f"{c},{v}\n" for c, v in revenue_rows()),
+                       encoding="utf-8")
+    print(f"wrote {revenue}", file=sys.stderr)
     if args.site:
         render_site_page(args.output, args.site)
         print(f"wrote {args.site}", file=sys.stderr)

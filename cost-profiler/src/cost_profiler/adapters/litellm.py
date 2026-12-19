@@ -23,6 +23,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
+from ..prompts import prompt_fields
 from .request_log import _json_rows, _time, parse_bool
 
 _PROVIDERS = {"gemini": "google", "vertex_ai": "google", "vertex_ai_beta": "google",
@@ -53,6 +54,15 @@ def _provider(row: dict) -> str:
     if model.startswith(("gemini", "models/gemini")):
         return "google"
     return "unknown"
+
+
+def _prompt(row: dict) -> dict:
+    """The request body, stored only when store_prompts_in_spend_logs is on."""
+    body = _dict(row.get("proxy_server_request"))
+    if body:
+        system = body.get("system") if body.get("system") is not None else body.get("instructions")
+        return prompt_fields(system, body.get("messages") if body.get("messages") is not None else body.get("input"))
+    return prompt_fields(row.get("messages"))
 
 
 def row_record(row: dict) -> UsageRecord | None:
@@ -95,6 +105,7 @@ def row_record(row: dict) -> UsageRecord | None:
         task_id=str(task_id) if task_id else None,
         task_success=parse_bool(custom.get("task_success")),
         customer=str(row["end_user"]) if row.get("end_user") else None,
+        **_prompt(row),
     )
 
 

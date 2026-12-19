@@ -6,15 +6,17 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .. import baseline
 from ..models import InputError, UsageRecord
 from . import anthropic_usage, langfuse, litellm, openai_usage, otel, request_log
 
-FORMATS = ("auto", "anthropic-usage", "openai-usage", "requests", "otel", "litellm", "langfuse")
+FORMATS = ("auto", "anthropic-usage", "openai-usage", "requests", "otel", "litellm", "langfuse", "baseline")
 _LINE_LOADERS = {
     "requests": request_log.load,
     "otel": otel.load,
     "litellm": litellm.load,
     "langfuse": langfuse.load,
+    "baseline": baseline.load,
 }
 
 
@@ -58,6 +60,8 @@ def detect_format(path: Path, text: str) -> str:
         return _row_format(_first_line(text)) or "requests"
     if path.suffix.lower() in (".jsonl", ".ndjson"):
         return _row_format(doc) or "requests"  # a one-line JSON Lines file
+    if baseline.is_baseline(doc):
+        return "baseline"
     if otel.is_otlp(doc):
         return "otel"
     if isinstance(doc, list) and doc and litellm.is_spend_log_row(doc[0]):

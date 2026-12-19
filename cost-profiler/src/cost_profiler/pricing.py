@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, NonNegativeFloat, ValidationError
 from .models import InputError, UsageRecord
 
 _PER_MILLION = 1_000_000
+STALE_PRICE_DAYS = 60
 
 
 class TokenRates(BaseModel):
@@ -85,6 +86,15 @@ class PriceTable(BaseModel):
             providers={**self.providers, **override.providers},
             models={**self.models, **override.models},
         )
+
+
+def stale_price_note(table: PriceTable, today: date | None = None, days: int = STALE_PRICE_DAYS) -> str | None:
+    """A warning when the table was last checked more than `days` ago, else None."""
+    age = ((today or date.today()) - table.verified_on).days
+    if age <= days:
+        return None
+    return (f"The price table was checked {age} days ago ({table.verified_on.isoformat()}); "
+            "list prices may have changed. Re-check them, or pass current rates with --pricing.")
 
 
 def load_price_table(path: Path | None = None) -> PriceTable:

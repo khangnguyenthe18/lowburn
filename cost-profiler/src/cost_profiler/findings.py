@@ -15,6 +15,7 @@ from datetime import datetime
 from .analyze import Profile, Stats
 from .models import InputError
 from .pricing import ModelPrice, PricedRecord, price_record
+from .prompts import block_end, overlap, tokens
 
 FREE = "free"          # lowers cost without lowering quality
 TRADEOFF = "tradeoff"  # may change quality; needs an eval first
@@ -30,9 +31,26 @@ MIN_REPEAT_SHARE = 0.01
 LOOP_FACTOR = 3              # a task with this many times the route's median calls is a long loop
 LOOP_MIN_CALLS = 10
 LOOP_MIN_TASKS = 10          # a route needs this many tasks before its median means anything
+PREFIX_MIN_REQUESTS = 20     # fingerprinted requests a (model, route) needs before judging its prefix
+PREFIX_MIN_BROKEN_SHARE = 0.5
+PREFIX_DEFAULT_MIN_TOKENS = 1024
+PREFIX_WINDOW_SECONDS = 300  # requests further apart than a typical cache lifetime are not compared
+IDENTICAL_WINDOW_SECONDS = 24 * 3600
+CHAINED_SHARE = 0.5          # a route where this share of tasks makes several calls is not batchable
+CHAINED_MIN_TASKS = 5
+MIN_IDENTICAL = 10
+MIN_IDENTICAL_SHARE = 0.01
 
 
 def _cache_action(price: ModelPrice) -> str:
+    if price.provider == "openai":
+        size = f"{price.min_cache_tokens:,}+" if price.min_cache_tokens else "long enough"
+        writes = ("cache writes are billed (1.25x input for 30 minutes, 2.5x for 12 hours), so pick the "
+                  "retention that matches how often the prefix repeats" if price.cache_write_short > price.input
+                  else "writes cost nothing extra")
+        return (f"OpenAI caches prompts of {size} tokens automatically, matching from the first token: keep "
+                f"instructions, tools and examples first and byte-identical, volatile content last; "
+                f"on this model {writes}.")
     if price.provider != "google":
         return ("Check for volatile content (timestamps, IDs, unsorted JSON, changing tool "
                 "lists) above the cache breakpoint; add a breakpoint on the static prefix.")
@@ -172,13 +190,35 @@ def _output_heavy(model: str, stats: Stats) -> Finding | None:
     )
 
 
+def _chained_routes(profile: Profile) -> set[str]:
+    """Routes whose tasks mostly make several calls in a row, each waiting on the last (agents,
+    multi-step chains): the Batch API's hours of latency would stall every step."""
+    calls: dict[str, int] = defaultdict(int)
+    route_of: dict[str, str] = {}
+    for item in profile.priced:
+        record = item.record
+        if record.task_id and record.route and not record.batch:
+            calls[record.task_id] += record.requests
+            route_of.setdefault(record.task_id, record.route)
+    tasks: dict[str, list[int]] = defaultdict(list)
+    for task_id, route in route_of.items():
+        tasks[route].append(calls[task_id])
+    return {route for route, counts in tasks.items()
+            if len(counts) >= CHAINED_MIN_TASKS and sum(c > 1 for c in counts) >= CHAINED_SHARE * len(counts)}
+
+
 def _batch(profile: Profile) -> list[Finding]:
+    """Routes to move to the Batch API if no one waits on them. Routes whose tasks chain several
+    calls are skipped; spend without a route gets an unestimated note instead."""
+    chained = _chained_routes(profile)
     by_route: dict[str, float] = defaultdict(float)
     unrouted = 0.0
     for item in profile.priced:
         record = item.record
         if record.batch or record.fast:
             continue  # already batched, or fast mode (not batchable)
+        if record.route in chained:
+            continue
         if record.route:
             by_route[record.route] += item.cost.total
         else:
@@ -249,6 +289,16 @@ def _close_in_time(earlier: datetime | None, later: datetime | None) -> bool:
     return abs(later.timestamp() - earlier.timestamp()) <= RETRY_WINDOW_SECONDS
 
 
+def _same_prompt(a: PricedRecord, b: PricedRecord) -> bool:
+    """Same model and same prompt: by fingerprint when both rows have one, else by size."""
+    ra, rb = a.record, b.record
+    if ra.model != rb.model:
+        return False
+    if ra.prompt_blocks and rb.prompt_blocks:
+        return ra.prompt_bytes == rb.prompt_bytes and ra.prompt_blocks == rb.prompt_blocks
+    return bool(rb.total_input_tokens) and ra.total_input_tokens == rb.total_input_tokens
+
+
 def _repeat_calls(profile: Profile) -> Finding | None:
     """Calls in one task that re-send a prompt of exactly the same size, on the same model,
     shortly after an earlier one. Agent turns grow the prompt, so an identical size usually
@@ -264,12 +314,8 @@ def _repeat_calls(profile: Profile) -> Finding | None:
         seen: list[PricedRecord] = []
         for item in items:
             record = item.record
-            if record.total_input_tokens and any(
-                prev.record.model == record.model
-                and prev.record.total_input_tokens == record.total_input_tokens
-                and _close_in_time(prev.record.start, record.start)
-                for prev in seen
-            ):
+            if any(_same_prompt(prev, item) and _close_in_time(prev.record.start, record.start)
+                   for prev in seen):
                 repeats += 1
                 cost += item.cost.total
                 tasks_hit.add(task_id)
@@ -283,7 +329,8 @@ def _repeat_calls(profile: Profile) -> Finding | None:
         title=f"{repeats:,} calls in {len(tasks_hit):,} tasks re-sent an identical prompt",
         savings=cost,
         basis=(f"spend on calls whose prompt matched an earlier call in the same task, same model, "
-               f"within {RETRY_WINDOW_SECONDS}s; a ceiling, since some may be deliberate sampling"),
+               f"within {RETRY_WINDOW_SECONDS}s (matched on the prompt fingerprint when prompts are "
+               f"logged, else on identical input size); a ceiling, since some may be deliberate sampling"),
         action=("Find why calls are re-run: unparseable output (use structured outputs), client "
                 "timeouts shorter than the model needs, or retries on errors that will not clear."),
     )
@@ -327,6 +374,129 @@ def _long_loops(profile: Profile) -> list[Finding]:
                     "tasks that needed the extra steps."),
         ))
     return findings
+
+
+def _by_time(items: list[PricedRecord]) -> list[PricedRecord]:
+    return sorted(items, key=lambda p: (p.record.start is None,
+                                        p.record.start.timestamp() if p.record.start else 0.0))
+
+
+def _within(earlier: datetime | None, later: datetime | None, seconds: float) -> bool:
+    if earlier is None or later is None:
+        return True
+    return abs(later.timestamp() - earlier.timestamp()) <= seconds
+
+
+def _fingerprinted(profile: Profile) -> list[PricedRecord]:
+    return [p for p in profile.priced if p.record.per_request and p.record.prompt_blocks]
+
+
+def _best_overlap(item: PricedRecord, candidates: list[PricedRecord]):
+    rec = item.record
+    best = None
+    for other in candidates:
+        o = overlap(other.record.prompt_bytes or 0, other.record.prompt_blocks, rec.prompt_bytes or 0, rec.prompt_blocks)
+        if best is None or o.shared_prefix + o.rematched > best.shared_prefix + best.rematched:
+            best = o
+    return best
+
+
+def _prefix_action(price: ModelPrice, repeated_tokens: int) -> str:
+    common = ("Something in that part changes on every call: a timestamp, a request or user id, a "
+              "counter, or JSON whose keys come out in a different order. Move it below the static "
+              f"content, or drop it, so the ~{repeated_tokens:,} tokens that repeat form one unchanged prefix")
+    if price.provider == "google":
+        return common + "; Gemini then caches it implicitly."
+    if price.provider == "anthropic":
+        return common + "; then put a cache breakpoint (cache_control) at its end."
+    return common + "; the provider's prefix cache can then match it."
+
+
+def _volatile_prefix(profile: Profile) -> list[Finding]:
+    """Routes whose prompts differ early, then agree again: a small changing piece near the top
+    keeps the provider from caching a large repeated part."""
+    groups: dict[tuple[str, str | None], list[PricedRecord]] = defaultdict(list)
+    for item in _fingerprinted(profile):
+        groups[(item.record.model, item.record.route)].append(item)
+    findings = []
+    for (model, route), items in groups.items():
+        price = profile.price_table.models.get(model)
+        if price is None or len(items) < PREFIX_MIN_REQUESTS:
+            continue
+        min_bytes = (price.min_cache_tokens or PREFIX_DEFAULT_MIN_TOKENS) * 4
+        items = _by_time(items)
+        last_in_task: dict[str, PricedRecord] = {}
+        compared, broken = 0, []
+        for prev, item in zip(items, items[1:]):
+            rec = item.record
+            candidates = [c for c in (prev, last_in_task.get(rec.task_id or "")) if c is not None
+                          and _within(c.record.start, rec.start, PREFIX_WINDOW_SECONDS)]
+            if rec.task_id:
+                last_in_task[rec.task_id] = item
+            best = _best_overlap(item, candidates)
+            if best is None:
+                continue
+            compared += 1
+            if not best.identical and best.shared_prefix < min_bytes and best.rematched >= min_bytes:
+                broken.append((item, best))
+        if compared < PREFIX_MIN_REQUESTS - 1 or len(broken) < PREFIX_MIN_BROKEN_SHARE * compared:
+            continue
+        ratio = 1 - price.cache_read / price.input if price.input else 0.0
+        savings = sum(item.cost.uncached_input * min(1.0, o.rematched / (item.record.prompt_bytes or 1)) * ratio
+                      for item, o in broken)
+        start = statistics.median_low(o.shared_prefix for _, o in broken)
+        end = block_end(start)
+        repeated = tokens(statistics.median(o.rematched for _, o in broken))
+        where = f"route '{route}' on {model}" if route else model
+        findings.append(Finding(
+            key=f"volatile-prefix:{model}:{route or ''}",
+            kind=FREE,
+            title=f"Prompts on {where} change near the start, so the cache cannot reuse them",
+            savings=savings,
+            basis=(f"in {len(broken):,} of {compared:,} consecutive requests the prompts differ between about token "
+                   f"{tokens(start):,} and {tokens(end):,}, then match again for ~{repeated:,} tokens; savings if "
+                   f"that repeated part were read from cache; overlaps the cache-hit estimate; prompt tokens "
+                   f"estimated as bytes/4"),
+            action=_prefix_action(price, repeated),
+        ))
+    return findings
+
+
+def _identical_prompts(profile: Profile) -> Finding | None:
+    """Requests whose whole prompt was already sent, on the same model, by another task: an
+    application-level response cache could answer them without a model call."""
+    last_seen: dict[tuple, PricedRecord] = {}
+    repeats, cost = 0, 0.0
+    by_route: dict[str, int] = defaultdict(int)
+    for item in _by_time(_fingerprinted(profile)):
+        rec = item.record
+        key = (rec.model, rec.prompt_bytes, rec.prompt_blocks)
+        prev = last_seen.get(key)
+        last_seen[key] = item
+        if prev is None or not _within(prev.record.start, rec.start, IDENTICAL_WINDOW_SECONDS):
+            continue
+        if rec.task_id and rec.task_id == prev.record.task_id:
+            continue  # a re-run inside one task: counted by repeat-calls
+        repeats += 1
+        cost += item.cost.total
+        by_route[rec.route or "(no route)"] += 1
+    total = profile.total.cost.total
+    if repeats < MIN_IDENTICAL or not total or cost / total < MIN_IDENTICAL_SHARE:
+        return None
+    top_route, top_count = max(by_route.items(), key=lambda kv: kv[1])
+    return Finding(
+        key="identical-prompts",
+        kind=TRADEOFF,
+        title=f"{repeats:,} requests repeated a prompt that was already answered",
+        savings=cost,
+        basis=(f"spend on requests whose whole prompt and model matched an earlier request from another "
+               f"task within 24 hours (most on '{top_route}', {top_count:,}); a ceiling: it assumes every "
+               f"repeat could reuse the stored answer"),
+        action=("Where the answer depends only on the prompt (classification, extraction, FAQ), store "
+                "responses keyed on a hash of model and prompt, expiring as fast as the answer goes stale. "
+                "Sample some repeats first: if tools, sampling or live data make answers differ on "
+                "purpose, a cache changes behaviour."),
+    )
 
 
 def _reprice(profile: Profile, source: str, target: str) -> Finding | None:
@@ -376,7 +546,9 @@ def find_opportunities(profile: Profile, assumptions: Assumptions | None = None)
                 findings.append(finding)
     findings.extend(_batch(profile))
     findings.extend(_long_loops(profile))
-    candidates = [_repeat_calls(profile), _failed_tasks(profile), _dominant_model(profile)]
+    findings.extend(_volatile_prefix(profile))
+    candidates = [_repeat_calls(profile), _identical_prompts(profile), _failed_tasks(profile),
+                  _dominant_model(profile)]
     candidates += [_reprice(profile, src, dst) for src, dst in assumptions.reprice.items()]
     findings.extend(finding for finding in candidates if finding)
     # Free wins before tradeoffs, then by dollars; unestimated last.

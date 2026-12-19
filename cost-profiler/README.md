@@ -1,10 +1,11 @@
 # cost-profiler
 
 Turns LLM usage exports into a cost report: where the money goes (by model, route, customer
-and day), cache hit rate, cost per completed task, and savings opportunities ranked by
-estimated dollars. A second command compares a baseline period with the period after a change
-and says whether it saved money, with a 95% interval. It reads files only: no network calls,
-no API keys.
+and day), cache hit rate, cost per completed task, request sizes, LLM cost against each
+customer's revenue, and savings opportunities ranked by estimated dollars. `compare` says
+whether a change saved money, with a 95% interval; `baseline` and `check` lock a reference
+period and then watch later periods against budgets and that baseline, exiting non-zero for
+cron or CI. It reads files only: no network calls, no API keys.
 
 ## Install and run
 
@@ -15,12 +16,16 @@ cost-profiler report usage.json --json            # machine-readable
 cost-profiler report requests.jsonl --html -o report.html   # one self-contained page with charts
 cost-profiler report requests.jsonl --reprice claude-opus-5-5=claude-sonnet-5-5   # what-if
 cost-profiler compare --before baseline.jsonl --after fixed.jsonl   # savings statement
+cost-profiler report requests.jsonl --revenue revenue.csv --csv-dir out/   # customer margin, CSV tables
+cost-profiler baseline november.jsonl -o baseline.json   # lock a reference period
+cost-profiler check december.jsonl --baseline baseline.json --config lowburn.toml   # exit 1 on alerts
 python -m pytest                                  # tests
 ```
 
 Try it on the sample data: `cost-profiler report examples/anthropic_usage.json`, or on
 `examples/sample_requests.jsonl`, a synthetic 14-day log of an imaginary helpdesk product made by
-`python examples/make_sample.py` (deterministic; every row is made up).
+`python examples/make_sample.py` (deterministic; every row is made up), with made-up plan
+revenue in `examples/sample_revenue.csv`.
 
 ## Inputs
 
@@ -29,10 +34,11 @@ The format is detected per file; override with `--format`.
 | Format | Where it comes from | Gives you |
 |---|---|---|
 | `anthropic-usage` | `GET /v1/organizations/analytics/usage` (beta `analytics-usage-cost-2026-08-24`). One page, or a JSON list of pages. | Spend by model, tier, speed, geo. Group by `workspace_id` or `api_key_id` to get routes. |
-| `openai-usage` | `GET /v1/organization/usage/completions`. One page or a list of pages. | Tokens by model and project. Needs OpenAI prices via `--pricing`. |
+| `openai-usage` | `GET /v1/organization/usage/completions`. One page or a list of pages. | Tokens by model and project, including 30-minute and 12-hour cache writes. |
 | `requests` | The app's own per-request log: `.jsonl`, a JSON array, or `.csv`. | Everything above, plus routes, customers, **cost per completed task**, and exact long-context pricing. |
 | `otel` | OpenTelemetry traces in OTLP JSON (one `{"resourceSpans": ...}` document, or the collector file exporter's JSON Lines), with the GenAI semantic conventions. | Inference spans only (`gen_ai.operation.name` chat, text_completion or generate_content); agent and tool spans are skipped so tokens are not counted twice. Trace id = task, `gen_ai.agent.name` or `service.name` = route, `enduser.id` or `user.id` = customer. |
 | `litellm` | LiteLLM proxy spend logs (`GET /spend/logs`, or rows exported one per line). | Tokens from `metadata.usage_object`; LiteLLM's own `spend` is ignored and tokens are re-priced. Response-cache hits are skipped. `end_user` = customer; route and task from `spend_logs_metadata.route` / `.task_id`, else the key alias and `session_id`. |
+| `baseline` | A file written by `cost-profiler baseline`. | The locked period's token counts, re-priced with the current table. |
 | `langfuse` | Langfuse observations (`GET /api/public/v2/observations` with `fields=core,basic,model,usage,trace_context`, or the blob-storage export). | `GENERATION` observations; `usage_details` buckets are summed as Langfuse stores them (non-overlapping). Trace = task, trace name = route, `userId` = customer. |
 
 A request-log record needs `model` plus either the provider's raw `usage` object
@@ -41,7 +47,7 @@ snake_case or camelCase) or flat columns
 `uncached_input_tokens, cache_read_tokens, cache_write_short_tokens,
 cache_write_long_tokens, output_tokens`. Optional fields: `ts`, `provider`, `route`, `task_id`,
 `task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
-`tenant_id`), `batch`, `speed`, `inference_geo`, `requests`.
+`tenant_id`), `batch`, `speed`, `inference_geo`, `requests`, and the prompt (below).
 
 OpenTelemetry token counts follow the conventions: `gen_ai.usage.input_tokens` includes cached
 tokens, so cache reads and writes are subtracted from it. An instrumentation that reports input
@@ -55,21 +61,41 @@ excluding the cache (as Anthropic's raw `input_tokens` does) will show too littl
 Do not mix an org-level export and request logs covering the same traffic: the totals
 would double count it (the report warns when inputs are mixed).
 
+### Prompts and fingerprints
+
+When a log carries the prompt, cost-profiler fingerprints it while reading and keeps no text:
+the prompt's UTF-8 bytes are cut into blocks (256 bytes, doubling to 4 KB, then 4 KB each) and
+each block is hashed. Comparing fingerprints shows where two prompts stop matching, which is what
+a provider's prefix cache sees, and whether they match again further on. Where the prompt is read:
+
+- request logs: `system` (or `instructions`) followed by `messages`, `input`, `contents` or `prompt`
+- LiteLLM: `proxy_server_request` (stored only with `store_prompts_in_spend_logs: true`), else `messages`
+- Langfuse: the observation's `input`
+- OpenTelemetry: `gen_ai.system_instructions` and `gen_ai.input.messages` (opt-in content attributes)
+
+An app that should not log prompts can log the fingerprint instead, as `prompt_fp`:
+`cost_profiler.prompts.fingerprint_field(prompt_text)` returns a short string of sizes and
+hashes. Fingerprints are never written to a baseline file.
+
 ## Prices
 
-`src/cost_profiler/data/pricing.json` holds Claude API and Gemini Developer API (paid tier,
-Standard) list prices with the date they were checked and the source. A model whose price has
+`src/cost_profiler/data/pricing.json` holds Claude API, Gemini Developer API (paid tier,
+Standard) and OpenAI API (Standard tier) list prices with the date they were checked and the
+source. Reports warn when the table was checked more than 60 days ago. A model whose price has
 an announced change carries `valid_until`; records dated after it are flagged in the report.
 A model with a caching minimum (`min_cache_tokens`, set for Gemini) gets a caching estimate over
 only the per-request records at or over it; when none are, the report says caching cannot apply. A model with no entry is reported as **not priced**: it is
 never guessed. Add or correct prices with `--pricing my_prices.json`, which has the same
 schema and is merged on top of the bundled table.
 
-Modeled: cache writes (5m/1h), cache reads, batch discount, fast mode, US-only
-inference multiplier, web search, the Claude Haiku 5.5 over-100K-token rate and the Gemini
-3.1 Pro over-200K-token rate (per-request logs only), and Gemini thinking tokens as output.
+Modeled: cache writes (Claude 5m/1h; OpenAI 30m/12h, billed from GPT-5.6 on and priced as
+input before), cache reads, batch discount, fast mode, US-only inference multiplier, web search,
+long-context rates (Claude Haiku 5.5 over 100K tokens, Gemini 3.1 Pro over 200K, OpenAI GPT-5.4
+and later over 272K; per-request logs only), and Gemini thinking tokens as output.
 Not modeled: negotiated discounts, credits, Priority Tier commitments, Bedrock and Vertex
-pricing, the Gemini free tier, explicit-cache storage per hour, audio input, and grounding.
+pricing, the Gemini free tier, explicit-cache storage per hour, audio input, grounding, and
+OpenAI's Flex, Fast, Ultrafast, background-request and data-residency rates. Batch rows get the
+50% batch discount for every provider; for OpenAI that matches the published gpt-5.4 batch rates.
 
 ## How the estimates work
 
@@ -77,12 +103,24 @@ Opportunities are what-ifs and ceilings, not promises. Each row says its basis:
 
 - **Cache hit rate:** savings if the hit rate reached `--target-cache-hit` (default 0.7).
 - **Unread cache writes:** the write premium paid above the plain input price.
-- **Batch:** 50% of a route's standard-tier spend, listed only per route, because only traffic nobody waits on qualifies.
+- **Batch:** 50% of a route's standard-tier spend, listed only per route, because only traffic
+  nobody waits on qualifies. Routes where most tasks chain several calls (agents) are skipped:
+  each step would wait hours for the one before.
 - **Output-heavy:** value of 10% fewer output tokens.
 - **Failed tasks:** spend on tasks that did not complete.
-- **Repeat calls:** spend on calls that re-sent a prompt of exactly the same size, on the same
-  model, in the same task, within 120 seconds: usually a retry after an unparseable reply or a
-  client timeout. A ceiling, since some may be deliberate sampling.
+- **Repeat calls:** spend on calls that re-sent the same prompt (same fingerprint, or exactly the
+  same size when prompts are not logged), on the same model, in the same task, within 120 seconds:
+  usually a retry after an unparseable reply or a client timeout. A ceiling, since some may be
+  deliberate sampling.
+- **Prompts that change near the start** (needs prompts or fingerprints): per model and route
+  with 20+ requests, when most consecutive prompts differ before the caching minimum (1,024
+  tokens unless the table says otherwise) and then match again for at least that much, something
+  small near the top changes on every call. Savings if the repeated part were read from cache.
+  A free win; it overlaps the cache-hit estimate.
+- **Identical prompts** (needs prompts or fingerprints): spend on requests whose whole prompt and
+  model matched an earlier request from another task within 24 hours, when that is 10+ requests
+  and 1%+ of spend. Needs an eval: a response cache is right only where the answer depends on the
+  prompt alone.
 - **Long loops:** per route with 10+ tasks, the tasks that made 3x the route's median calls
   (and at least 10); their spend above the median task. Needs an eval: a step cap can cut tasks
   that needed the steps.
@@ -91,9 +129,11 @@ Opportunities are what-ifs and ceilings, not promises. Each row says its basis:
 - **Model mix:** flagged only; it needs an eval before any number means anything.
 
 The report also lists **spend by customer** (top 10, and the share of the costliest 10% of
-customers when there are 10 or more) and **unusual days**: with a week or more of dated records,
-days over 3 robust deviations (MAD) above the median day and at least 1.5x it, with the route and
-model that spent most that day.
+customers when there are 10 or more), **request sizes** per route (input and output tokens per
+request at the median and 95th percentile, the largest output, and the median growth in prompt
+tokens per call within a task: the evidence for a `max_tokens` cap and for history trimming), and
+**unusual days**: with a week or more of dated records, days over 3 robust deviations (MAD) above
+the median day and at least 1.5x it, with the route and model that spent most that day.
 
 Free wins are listed before tradeoffs. Confirm every change from usage data afterwards.
 
@@ -109,9 +149,52 @@ rate); a smaller fall is reported as "lower, within noise". It also lists the
 change per route present in both periods and the model mix. Aggregated exports give a point
 estimate without an interval; the statement says so.
 
+## Monitoring (`baseline` and `check`)
+
+`baseline FILES -o baseline.json` saves a period's token counts and labels (no prompts, no
+prices) so it can be compared after the raw logs are gone. `check FILES` then raises alerts:
+
+| Check | Level |
+|---|---|
+| 30-day projection of total, route or customer spend against its budget | info at 50%, warning at 80%, critical at 100% (configurable) |
+| Unit cost against the baseline (`--baseline`), with the `compare` interval | critical when the rise is beyond the noise; warning above `max_regression` (default 10%) |
+| Task success against the baseline | critical when it fell beyond the noise; warning when lower within it |
+| Route unit cost above `max_regression`; models new since the baseline | warning; info |
+| Unusual days, unpriced models, stale or superseded prices | warning |
+
+The output is Markdown (or `--json`); the exit status is 1 when an alert at `--fail-on` level
+(default `critical`) is present, 2 on bad input. Budgets and thresholds live in a TOML file:
+
+```toml
+[budget]
+monthly_usd = 5000
+alert_at = [0.5, 0.8, 1.0]
+[budget.routes]
+support-agent = 3000
+[budget.customers]
+acct-01 = 200
+[checks]
+max_regression = 0.10
+stale_price_days = 60
+```
+
+## Customer margin and CSV export
+
+`--revenue revenue.csv` takes one row per customer with monthly revenue (columns `customer` or
+`customer_id`/`user_id`/`tenant`/`account`..., and `monthly_revenue_usd` or `mrr`/`revenue`;
+`$` and thousands separators are accepted). The report then shows each customer's LLM cost per
+30 days as a share of what they pay, flags those above `--max-cost-share` (default 0.3) and those
+who cost more than they pay, and totals the spend on customers with no revenue on file (free
+plans, trials, internal use). It is inference cost only, so the margin it implies is an upper bound.
+
+`--csv-dir DIR` also writes `breakdown.csv` (spend and tokens by model, route and customer),
+`daily.csv`, `opportunities.csv` and, with revenue, `customers.csv`, in UTF-8 with a byte-order
+mark so spreadsheets read accented names correctly.
+
 ## HTML report
 
 `--html` writes one page with inline CSS and SVG: no scripts, no requests to other hosts, every
 name from the input escaped. Each chart (cost components, spend per day with unusual days
 marked, spend by model, route and customer) has a table with the same numbers, and each bar shows
-its exact value on hover. It prints to PDF cleanly.
+its exact value on hover. Customer margin (with `--revenue`) and request sizes are tables. It
+prints to PDF cleanly.

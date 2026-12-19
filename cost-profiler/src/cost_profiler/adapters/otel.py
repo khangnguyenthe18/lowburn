@@ -22,6 +22,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
+from ..prompts import prompt_fields
 
 INFERENCE_OPERATIONS = {"chat", "text_completion", "generate_content"}
 _PROVIDERS = {"gcp.gemini": "google", "gcp.vertex_ai": "google", "gcp.gen_ai": "google",
@@ -108,6 +109,8 @@ def span_record(span: dict, resource: dict[str, Any]) -> UsageRecord | None:
         route=str(route) if route else None,
         task_id=span.get("traceId") or None,
         customer=str(customer) if customer else None,
+        # Opt-in content attributes; absent unless the app records prompts.
+        **prompt_fields(attrs.get("gen_ai.system_instructions"), attrs.get("gen_ai.input.messages")),
     )
 
 

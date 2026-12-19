@@ -24,7 +24,7 @@ def test_lookup_resolves_exact_and_suffixed_ids(table, model, expected):
     assert key == expected
 
 
-@pytest.mark.parametrize("model", ["gpt-5.1", "claude-opus-45", "", "anthropic.claude-opus-5-5"])
+@pytest.mark.parametrize("model", ["mistral-large-3", "claude-opus-45", "", "anthropic.claude-opus-5-5"])
 def test_lookup_rejects_unknown_or_non_boundary_ids(table, model):
     assert table.lookup(model) is None
 
@@ -111,3 +111,49 @@ def test_invalid_pricing_file_raises_input_error(tmp_path):
     path.write_text('{"models": {}}')
     with pytest.raises(InputError, match="invalid pricing file"):
         load_price_table(path)
+
+
+def test_openai_rates_cache_writes_and_long_context(table):
+    from cost_profiler.models import UsageRecord
+    from cost_profiler.pricing import price_record
+
+    def cost(model, **tokens):
+        return price_record(UsageRecord(provider="openai", model=model, per_request=True, **tokens), table).cost
+
+    # GPT-5.6 and later bill cache writes: 1.25x input for 30 minutes, 2.5x for 12 hours
+    c = cost("gpt-6.2-sol", cache_write_short_tokens=50_000, cache_write_long_tokens=50_000,
+             cache_read_tokens=100_000)
+    assert c.cache_write == pytest.approx((2.50 + 5.00) / 20) and c.cache_read == pytest.approx(0.01)
+    # earlier models: writes cost the same as input; models without a cached rate get no discount
+    assert cost("gpt-5.4", cache_write_short_tokens=100_000).cache_write == pytest.approx(0.25)
+    assert cost("gpt-5.5-pro", cache_read_tokens=100_000).cache_read == pytest.approx(3.0)
+    # above 272K input tokens every token of the request is priced at the long rates
+    long = cost("gpt-5.4", uncached_input_tokens=300_000, output_tokens=1_000_000)
+    assert long.uncached_input == pytest.approx(1.5) and long.output == pytest.approx(22.5)
+    short = cost("gpt-5.4", uncached_input_tokens=272_000, output_tokens=1_000_000)
+    assert short.output == pytest.approx(15.0)
+    assert table.lookup("gpt-5.4-mini-2026-03-17")[0] == "gpt-5.4-mini"
+
+
+def test_stale_price_note(table):
+    from datetime import timedelta
+
+    from cost_profiler.pricing import stale_price_note
+
+    assert stale_price_note(table, table.verified_on + timedelta(days=60)) is None
+    note = stale_price_note(table, table.verified_on + timedelta(days=61))
+    assert note.startswith("The price table was checked 61 days ago")
+    assert stale_price_note(table, table.verified_on + timedelta(days=10), days=5) is not None
+
+
+def test_openai_cache_advice_mentions_billed_writes(table, make_record):
+    from cost_profiler.analyze import build_profile
+    from cost_profiler.findings import find_opportunities
+
+    records = [make_record(provider="openai", model="gpt-6.2-sol", uncached_input_tokens=20_000, output_tokens=100,
+                           per_request=True) for _ in range(5)]
+    [cache] = [f for f in find_opportunities(build_profile(records, table)) if f.key.startswith("cache-hit")]
+    assert "1,024+ tokens automatically" in cache.action and "1.25x input" in cache.action
+    old = [make_record(provider="openai", model="gpt-4.1", uncached_input_tokens=20_000, per_request=True)] * 5
+    [cache] = [f for f in find_opportunities(build_profile(old, table)) if f.key.startswith("cache-hit")]
+    assert "writes cost nothing extra" in cache.action

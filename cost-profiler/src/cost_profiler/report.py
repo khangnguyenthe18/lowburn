@@ -7,6 +7,9 @@ from typing import Any
 
 from .analyze import DaySpend, Profile, Stats, unusual_days
 from .findings import FREE, Finding
+from .margins import MarginSummary, customers_text
+from .pricing import stale_price_note
+from .sizes import RouteSizes, request_sizes
 
 TOP_CUSTOMERS = 10
 
@@ -112,6 +115,30 @@ def _customers(profile: Profile) -> list[str]:
     return lines
 
 
+def _margins(m: MarginSummary | None) -> list[str]:
+    if m is None:
+        return []
+    paid_cost = sum(r.monthly_cost for r in m.rows)
+    lines = ["", "## Customer margin", "",
+             f"- **Revenue on file:** {_usd(m.revenue_total)} a month from {customers_text(len(m.rows))} with usage; "
+             f"their LLM cost is {_usd(paid_cost)} per 30 days "
+             f"({_pct(paid_cost / m.revenue_total if m.revenue_total else None)} of that revenue)",
+             f"- **LLM cost over {m.max_cost_share:.0%} of revenue:** {customers_text(len(m.over_threshold))}; "
+             f"**costing more than they pay:** {customers_text(len(m.negative))}"]
+    if m.unpaid:
+        lines.append(f"- **No revenue on file:** {customers_text(len(m.unpaid))} cost {_usd(m.unpaid_cost)} per 30 days "
+                     f"({_pct(m.unpaid_cost / m.cost_total if m.cost_total else None)} of customer-attributed spend)")
+    if m.rows:
+        lines += ["", "| Customer | LLM cost / 30 days | Revenue / month | LLM cost share |", "|---|---:|---:|---:|"]
+        lines += [f"| {r.customer} | {_usd(r.monthly_cost)} | {_usd(r.monthly_revenue)} | {_pct(r.cost_share)} |"
+                  for r in m.rows[:TOP_CUSTOMERS]]
+    if m.unpaid:
+        lines += ["", "| Customer without revenue on file | LLM cost / 30 days |", "|---|---:|"]
+        lines += [f"| {r.customer} | {_usd(r.monthly_cost)} |" for r in m.unpaid[:5]]
+    lines += [""] + [f"- {note}" for note in m.notes]
+    return lines
+
+
 def _unusual_days(spikes: list[DaySpend]) -> list[str]:
     if not spikes:
         return []
@@ -124,6 +151,24 @@ def _unusual_days(spikes: list[DaySpend]) -> list[str]:
         lines.append(f"| {spike.day.isoformat()} | {_usd(spike.cost)} | {spike.ratio_to_median:.1f}x | "
                      f"{spike.top_route or '-'} | {spike.top_model} |")
     return lines + [""]
+
+
+SIZES_NOTE = ('Output p95 and the largest output are the evidence for a max_tokens cap: a cap a little above p95 stops runaway answers without cutting normal ones; check the truncation rate after. Input growth per call is the median rise in prompt tokens from one call to the next in a task; large growth means the whole history is resent each turn, so cache it or trim it.')
+
+
+def growth_text(row: RouteSizes) -> str:
+    return "n/a" if row.growth_per_call is None else f"{row.growth_per_call:+,.0f}"
+
+
+def _sizes(rows: list[RouteSizes]) -> list[str]:
+    if not rows:
+        return []
+    lines = ["## Request sizes", "", "Tokens per request, per route.", "",
+             "| Route | Requests | Input p50 | Input p95 | Output p50 | Output p95 | Output max | Input growth per call |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    lines += [f"| {r.route} | {r.requests:,} | {r.input_p50:,} | {r.input_p95:,} | {r.output_p50:,} | "
+              f"{r.output_p95:,} | {r.output_max:,} | {growth_text(r)} |" for r in rows]
+    return lines + ["", f"- {SIZES_NOTE}", ""]
 
 
 def _tasks(profile: Profile) -> list[str]:
@@ -174,6 +219,9 @@ def _caveats(profile: Profile, findings: list[Finding]) -> list[str]:
         f"- Prices: list prices checked {table.verified_on.isoformat()} "
         f"({', '.join(table.sources)}). Negotiated discounts and credits are not applied.",
     ]
+    stale = stale_price_note(table)
+    if stale:
+        lines.append(f"- **Prices may be out of date:** {stale}")
     for model, requests in sorted(profile.unpriced.items()):
         noun = "request" if requests == 1 else "requests"
         lines.append(f"- **Not priced:** `{model}` ({requests:,} {noun}) has no price entry; "
@@ -182,7 +230,8 @@ def _caveats(profile: Profile, findings: list[Finding]) -> list[str]:
     return lines
 
 
-def render_markdown(profile: Profile, findings: list[Finding], title: str = "LLM cost profile") -> str:
+def render_markdown(profile: Profile, findings: list[Finding], title: str = "LLM cost profile",
+                    margins: MarginSummary | None = None) -> str:
     sections = [
         [f"# {title}", ""],
         _summary(profile),
@@ -194,7 +243,8 @@ def render_markdown(profile: Profile, findings: list[Finding], title: str = "LLM
             ["", "## Spend by route / workspace / project", ""],
             _stats_table("Route", profile.by_route, profile.total.cost.total),
         ]
-    sections += [_customers(profile), [""], _tasks(profile), _unusual_days(unusual_days(profile)),
+    sections += [_customers(profile), _margins(margins), [""], _tasks(profile), _sizes(request_sizes(profile)),
+                 _unusual_days(unusual_days(profile)),
                  _findings(profile, findings), [""], _caveats(profile, findings)]
     return "\n".join(line for section in sections for line in section) + "\n"
 
@@ -219,7 +269,23 @@ def _stats_dict(stats: Stats) -> dict[str, Any]:
     }
 
 
-def render_json(profile: Profile, findings: list[Finding]) -> str:
+def _margins_dict(m: MarginSummary | None) -> dict[str, Any] | None:
+    if m is None:
+        return None
+    return {
+        "max_cost_share": m.max_cost_share,
+        "revenue_monthly_usd": m.revenue_total,
+        "over_threshold": len(m.over_threshold),
+        "negative": len(m.negative),
+        "unpaid_cost_30d_usd": m.unpaid_cost,
+        "customers": [{"customer": r.customer, "llm_cost_30d_usd": r.monthly_cost,
+                       "monthly_revenue_usd": r.monthly_revenue, "llm_cost_share": r.cost_share}
+                      for r in m.rows + m.unpaid],
+        "notes": m.notes,
+    }
+
+
+def render_json(profile: Profile, findings: list[Finding], margins: MarginSummary | None = None) -> str:
     tasks = profile.tasks
     doc = {
         "period": {
@@ -233,6 +299,13 @@ def render_json(profile: Profile, findings: list[Finding]) -> str:
         "by_route": {k: _stats_dict(v) for k, v in profile.by_route.items()},
         "by_customer": {k: _stats_dict(v) for k, v in profile.by_customer.items()},
         "top_customer_decile_share": profile.top_customer_decile_share,
+        "customer_margins": _margins_dict(margins),
+        "request_sizes": [
+            {"route": r.route, "requests": r.requests, "input_p50": r.input_p50, "input_p95": r.input_p95,
+             "output_p50": r.output_p50, "output_p95": r.output_p95, "output_max": r.output_max,
+             "input_growth_per_call": r.growth_per_call, "growth_tasks": r.growth_tasks}
+            for r in request_sizes(profile)
+        ],
         "unusual_days": [
             {"day": d.day.isoformat(), "spend_usd": d.cost, "ratio_to_median": d.ratio_to_median,
              "top_route": d.top_route, "top_model": d.top_model}

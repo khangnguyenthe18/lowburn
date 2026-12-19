@@ -17,7 +17,10 @@ from typing import Any
 
 from .analyze import DaySpend, Profile, Stats, daily_spend, unusual_days
 from .findings import FREE, Finding
-from .report import TOP_CUSTOMERS, _monthly, _pct, _period_text, _tokens, _usd
+from .margins import MarginSummary, customers_text
+from .report import SIZES_NOTE, TOP_CUSTOMERS, _monthly, _pct, _period_text, _tokens, _usd, growth_text
+from .pricing import stale_price_note
+from .sizes import request_sizes
 
 FONT_LINK = ('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
              'family=IBM+Plex+Sans+Condensed:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;display=swap">')
@@ -286,6 +289,28 @@ def _customers(profile: Profile) -> str:
     return _breakdown("Spend by customer", "Customer", top, total, intro)
 
 
+def _margins(m: MarginSummary | None) -> str:
+    if m is None:
+        return ""
+    paid_cost = sum(r.monthly_cost for r in m.rows)
+    share = _pct(paid_cost / m.revenue_total if m.revenue_total else None)
+    intro = (f"<p>{_e(_usd(m.revenue_total))} a month of revenue on file from {customers_text(len(m.rows))} with usage; "
+             f"their LLM cost is {_e(_usd(paid_cost))} per 30 days, {_e(share)} of that revenue. "
+             f"LLM calls take over {m.max_cost_share:.0%} of revenue for {customers_text(len(m.over_threshold))} and "
+             f"more than all of it for {customers_text(len(m.negative))}.")
+    if m.unpaid:
+        intro += (f" {customers_text(len(m.unpaid))} with no revenue on file cost {_e(_usd(m.unpaid_cost))} per 30 days.")
+    intro += "</p>"
+    rows = [[r.customer, _usd(r.monthly_cost), _usd(r.monthly_revenue), _pct(r.cost_share)] for r in m.rows[:TOP_CUSTOMERS]]
+    table = _table(["Customer", "LLM cost / 30 days", "Revenue / month", "LLM cost share"], rows) if rows else ""
+    unpaid = ""
+    if m.unpaid:
+        unpaid = "<h3>Without revenue on file</h3>" + _table(
+            ["Customer", "LLM cost / 30 days"], [[r.customer, _usd(r.monthly_cost)] for r in m.unpaid[:5]])
+    notes = "".join(f"<li>{_e(n)}</li>" for n in m.notes)
+    return f'<section><h2>Customer margin</h2>{intro}{table}{unpaid}<ul class="notes">{notes}</ul></section>'
+
+
 def _tasks(profile: Profile) -> str:
     tasks = profile.tasks
     if not tasks:
@@ -297,10 +322,24 @@ def _tasks(profile: Profile) -> str:
             f"divided by the tasks that succeeded.</p>{_table(['Measure', 'Value'], rows)}</section>")
 
 
+def _sizes(profile: Profile) -> str:
+    rows = request_sizes(profile)
+    if not rows:
+        return ""
+    cells = [[r.route, f"{r.requests:,}", f"{r.input_p50:,}", f"{r.input_p95:,}", f"{r.output_p50:,}",
+              f"{r.output_p95:,}", f"{r.output_max:,}", growth_text(r)] for r in rows]
+    table = _table(["Route", "Requests", "Input p50", "Input p95", "Output p50", "Output p95", "Output max",
+                    "Input growth per call"], cells)
+    return f"<section><h2>Request sizes</h2><p>Tokens per request, per route.</p>{table}<ul class=\"notes\"><li>{_e(SIZES_NOTE)}</li></ul></section>"
+
+
 def _notes(profile: Profile) -> str:
     table = profile.price_table
     notes = [f"Prices: list prices checked {table.verified_on.isoformat()} ({', '.join(table.sources)}). "
              "Negotiated discounts and credits are not applied."]
+    stale = stale_price_note(table)
+    if stale:
+        notes.append(stale)
     for model, requests in sorted(profile.unpriced.items()):
         noun = "request" if requests == 1 else "requests"
         notes.append(f"Not priced: {model} ({requests:,} {noun}) has no price entry; add it with --pricing. "
@@ -313,7 +352,7 @@ def _notes(profile: Profile) -> str:
 def render_html(profile: Profile, findings: list[Finding], title: str = "LLM cost profile", *,
                 notice: str | None = None, home: tuple[str, str] | None = None,
                 web_fonts: bool = False, description: str | None = None,
-                canonical: str | None = None) -> str:
+                canonical: str | None = None, margins: MarginSummary | None = None) -> str:
     """notice: a line shown in a box under the title (for example, that the data is synthetic).
     home: (href, text) for a link above the title. web_fonts: load IBM Plex from Google Fonts.
     description and canonical: the page's meta description and canonical URL, for publishing."""
@@ -334,7 +373,9 @@ def render_html(profile: Profile, findings: list[Finding], title: str = "LLM cos
         _breakdown("Spend by model", "Model", profile.by_model, total),
         _breakdown("Spend by route, workspace or project", "Route", profile.by_route, total),
         _customers(profile),
+        _margins(margins),
         _tasks(profile),
+        _sizes(profile),
         _notes(profile),
     ]
     return (

@@ -28,6 +28,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
+from ..prompts import prompt_fields
 
 _FLAT_TOKEN_FIELDS = (
     "uncached_input_tokens",
@@ -202,6 +203,14 @@ def _usage_tokens(provider: str, usage: dict) -> dict[str, int]:
     return anthropic_tokens(usage)
 
 
+def _prompt(row: dict) -> dict:
+    """Prompt text if the log has it (Anthropic system + messages, OpenAI instructions + input,
+    Gemini contents, or a plain prompt), else a logged fingerprint in `prompt_fp`."""
+    system = row.get("system") if row.get("system") is not None else row.get("instructions")
+    body = next((row[key] for key in ("messages", "input", "contents", "prompt") if row.get(key) is not None), None)
+    return prompt_fields(system, body, logged_fingerprint=row.get("prompt_fp"))
+
+
 def parse_row(row: dict) -> UsageRecord:
     if not isinstance(row, dict):
         raise TypeError("each record must be a JSON object")
@@ -240,4 +249,5 @@ def parse_row(row: dict) -> UsageRecord:
         task_success=parse_bool(row.get("task_success")),
         customer=customer_of(row),
         **tokens,
+        **_prompt(row),
     )

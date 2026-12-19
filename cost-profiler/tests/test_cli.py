@@ -11,7 +11,7 @@ def test_markdown_report_from_examples(examples, tmp_path, capsys):
     text = out.read_text(encoding="utf-8")
     for heading in ("## Summary", "## Spend by model", "## Cost per task", "## Opportunities", "## Notes"):
         assert heading in text
-    assert "Not priced:** `gpt-5.1`" in text
+    assert "| gpt-5.1 |" in text and "Not priced" not in text  # OpenAI rows are priced
     assert "30-day projection:** $" in text
 
 
