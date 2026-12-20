@@ -118,7 +118,8 @@ def _figures(c: Comparison) -> str:
     if q.before is not None and q.after is not None:
         items.append(("", f"Task success (before: {_pct(q.before)})", _pct(q.after)))
     if c.monthly_savings is not None and q.status != QUALITY_DROPPED:
-        items.append(("", "Saved per 30 days", _usd(c.monthly_savings)))
+        label = "Saved per 30 days" if c.monthly_savings >= 0 else "Extra cost per 30 days"
+        items.append(("", label, _usd(abs(c.monthly_savings))))
     cells = "".join(f'<div class="{cls}"><dt>{_e(label)}</dt><dd>{_e(value)}</dd></div>' for cls, label, value in items)
     return f'<dl class="figures">{cells}</dl>'
 

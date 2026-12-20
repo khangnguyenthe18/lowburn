@@ -90,8 +90,12 @@ def _call(client: Any, request: dict[str, Any], ledger: Ledger, arm: Arm) -> tup
     except Exception:
         ledger.release(reservation)
         raise
-    usage = _usage_dict(response.usage)
-    cost = ledger.cost_of(response.model, usage)
+    try:
+        usage = _usage_dict(response.usage)
+        cost = ledger.cost_of(response.model, usage)
+    except Exception:
+        ledger.commit(reservation, reservation.amount)   # the call was made: count its worst case
+        raise
     ledger.commit(reservation, cost)
     return response, usage, cost
 

@@ -84,14 +84,14 @@ def test_reports_show_the_margin_section(table, make_record):
     findings = find_opportunities(profile)
     markdown = render_markdown(profile, findings, margins=summary)
     assert "## Customer margin" in markdown
-    assert "**No revenue on file:** 1 customer cost" in markdown
+    assert "**No revenue (none on file, or $0):** 1 customer cost" in markdown
     assert "| small |" in markdown and "| free |" in markdown
     assert "## Customer margin" not in render_markdown(profile, findings)
     data = json.loads(render_json(profile, findings, summary))["customer_margins"]
     assert data["negative"] == 1 and len(data["customers"]) == 3
     assert json.loads(render_json(profile, findings))["customer_margins"] is None
     html = render_html(profile, findings, "t", margins=summary)
-    assert "<h2>Customer margin</h2>" in html and "Without revenue on file" in html
+    assert "<h2>Customer margin</h2>" in html and "No revenue (none on file, or $0)" in html
 
 
 def test_write_csvs(tmp_path, table, make_record):
@@ -120,7 +120,7 @@ def test_cli_revenue_and_csv(tmp_path, examples, capsys):
     assert main(["report", str(examples / "sample_requests.jsonl"), "--revenue",
                  str(examples / "sample_revenue.csv"), "--csv-dir", str(out)]) == 0
     text = capsys.readouterr().out
-    assert "## Customer margin" in text and "**No revenue on file:** 6 customers" in text
+    assert "## Customer margin" in text and "**No revenue (none on file, or $0):** 6 customers" in text
     assert (out / "customers.csv").exists()
     assert main(["report", str(examples / "sample_requests.jsonl"), "--revenue",
                  str(examples / "sample_revenue.csv"), "--max-cost-share", "0"]) == 2

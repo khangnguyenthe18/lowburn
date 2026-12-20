@@ -1,7 +1,8 @@
 """Eval cases: a customer email and the one correct resolution under the handbook.
 
 `rule` names the handbook section that decides the case, so a reviewer can check the
-expected answer by hand. refund_amount None means the amount is not graded.
+expected answer by hand. refund_amount None means nothing is refunded: a submitted amount
+must then be null or 0.
 """
 
 from __future__ import annotations

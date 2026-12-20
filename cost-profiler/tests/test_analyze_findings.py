@@ -66,7 +66,13 @@ def test_notes_for_priority_tier_and_haiku_aggregates(table, make_record):
         make_record(model="claude-haiku-5-5", output_tokens=1),
     ], table)
     assert any("Priority Tier" in n for n in profile.notes)
-    assert any("Haiku 5.5" in n for n in profile.notes)
+    [note] = [n for n in profile.notes if "aggregate rows" in n]
+    assert note.startswith("claude-haiku-5-5 aggregate rows are priced at the standard rate; prompts over 100,000")
+    assert "(5.0x input)" in note
+    gpt = build_profile([make_record(provider="openai", model="gpt-5.4", uncached_input_tokens=10)], table)
+    assert any(n.startswith("gpt-5.4 aggregate rows") and "272,000" in n for n in gpt.notes)
+    per_request = build_profile([make_record(model="claude-haiku-5-5", output_tokens=1, per_request=True)], table)
+    assert not any("aggregate rows" in n for n in per_request.notes)
 
 
 def test_low_cache_hit_estimate(table, make_record):

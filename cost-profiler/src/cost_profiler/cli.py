@@ -262,10 +262,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     output, code = result if isinstance(result, tuple) else (result, 0)
     if args.output:
-        args.output.write_text(output, encoding="utf-8")
+        try:
+            args.output.write_text(output, encoding="utf-8")
+        except OSError as exc:
+            print(f"error: {args.output}: cannot write file: {exc}", file=sys.stderr)
+            return 2
         print(f"wrote {args.output}", file=sys.stderr)
     else:
-        sys.stdout.reconfigure(encoding="utf-8")
+        if hasattr(sys.stdout, "reconfigure"):   # a replaced stdout (a test, an embedding app) may lack it
+            sys.stdout.reconfigure(encoding="utf-8")
         sys.stdout.write(output)
     return code
 

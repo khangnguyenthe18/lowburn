@@ -9,7 +9,7 @@ from datetime import date
 from importlib import resources
 from pathlib import Path
 
-from pydantic import BaseModel, Field, NonNegativeFloat, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, ValidationError, model_validator
 
 from .models import InputError, UsageRecord
 
@@ -20,6 +20,11 @@ STALE_PRICE_DAYS = 60
 _ROUTER_VARIANTS = ("nitro", "floor", "online", "thinking", "extended", "beta", "exacto")  # OpenRouter ":nitro"
 _BEDROCK_VERSION = re.compile(r"-v\d+(?::\d+)?$")                                          # ...-v1:0
 _BEDROCK_PREFIX = re.compile(r"^(?:(?:us|eu|apac|global|jp|au|ca|us-gov)\.)?(?:anthropic|google|openai)\.")
+# What may follow a priced name and still be the same model: a release date (-20251001,
+# -2024-08-06), a three-digit version (-001), -latest, a Vertex version tag (@20251101), or
+# Gemini's -customtools endpoint, billed as its model. Anything else (gpt-4.1-nano,
+# gpt-4o-realtime-preview, gpt-5.4-codex) is a different model.
+_VERSION_SUFFIX = re.compile(r"^(?:-(?:\d{8}|\d{4}-\d{2}-\d{2}|\d{3}|latest|customtools)|@[a-z0-9._-]+)$")
 _GATEWAYS = (
     ("arn:aws:bedrock:", "Amazon Bedrock"), ("bedrock/", "Amazon Bedrock"),
     ("vertex_ai/", "Google Vertex AI"), ("projects/", "Google Vertex AI"), ("publishers/", "Google Vertex AI"),
@@ -74,6 +79,14 @@ class FastRates(BaseModel):
     output: NonNegativeFloat
 
 
+class PriceChange(TokenRates):
+    """New standard rates from a day on (written "from" in the table), for an announced change."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    starting: date = Field(alias="from")
+
+
 class ModelPrice(TokenRates):
     provider: str
     long_context: LongContextRates | None = None
@@ -83,8 +96,10 @@ class ModelPrice(TokenRates):
     # the cache, so the caching estimate leaves them out.
     min_cache_tokens: int | None = Field(default=None, gt=0)
     # Last day these rates apply, for prices with an announced change. Records dated
-    # after it are still priced here, with a note that the cost is likely understated.
+    # after it are priced at the change in `changes` that covers them, else here with a note.
     valid_until: date | None = None
+    # Announced rate changes, oldest first: each sets the five standard rates from its day on.
+    changes: list[PriceChange] = Field(default_factory=list)
     # The next cheaper tier the provider sells in the same line, for the right-sizing what-if.
     smaller: str | None = None
     # A newer model in the same line (same tier), for the "newer model costs less" what-if.
@@ -92,6 +107,27 @@ class ModelPrice(TokenRates):
     # How many times the tokens the same text counts as on `newer`: above 1 when the newer
     # model's tokenizer splits text finer (Claude models before Opus 4.7 to later ones: ~1.3).
     newer_token_factor: float = Field(default=1.0, ge=0.5, le=3.0)
+
+    @model_validator(mode="after")
+    def _changes_in_order(self) -> ModelPrice:
+        days = [change.starting for change in self.changes]
+        if days != sorted(set(days)):
+            raise ValueError("changes must be in date order, one per day")
+        if self.changes and (self.long_context or self.fast):
+            raise ValueError("changes cannot be combined with long_context or fast rates yet")
+        return self
+
+    def on(self, day: date | None) -> ModelPrice:
+        """The rates that apply on `day`: the latest change starting on or before it."""
+        if day is None or not self.changes:
+            return self
+        current = None
+        for change in self.changes:
+            if change.starting <= day:
+                current = change
+        if current is None:
+            return self
+        return self.model_copy(update={name: getattr(current, name) for name in TokenRates.model_fields})
 
 
 class ProviderPrice(BaseModel):
@@ -114,13 +150,13 @@ class PriceTable(BaseModel):
         return found
 
     def _match(self, model: str) -> tuple[str, ModelPrice] | None:
-        """Exact match first, then the longest key that prefixes the ID at a '-' or '@'
-        boundary, so date-suffixed IDs (claude-haiku-4-5-20251001) resolve."""
+        """Exact match first, then a key followed only by a version suffix (_VERSION_SUFFIX), so
+        dated IDs (claude-haiku-4-5-20251001, gpt-4o-2024-08-06) resolve and variants do not."""
         if model in self.models:
             return model, self.models[model]
         candidates = [
             key for key in self.models
-            if model.startswith(key) and model[len(key)] in "-@"
+            if model.startswith(key) and _VERSION_SUFFIX.match(model[len(key):])
         ]
         if not candidates:
             return None
@@ -130,7 +166,8 @@ class PriceTable(BaseModel):
     def merged_with(self, override: PriceTable) -> PriceTable:
         """Override entries win; used to add or correct prices with --pricing."""
         return PriceTable(
-            verified_on=override.verified_on,
+            # The bundled prices an override leaves in place are as old as they were.
+            verified_on=min(self.verified_on, override.verified_on),
             sources=[*self.sources, *override.sources],
             notes=override.notes or self.notes,
             batch_discount=override.batch_discount,
@@ -211,6 +248,15 @@ def _base_rates(record: UsageRecord, price: ModelPrice) -> TokenRates:
     return price.long_context if crosses_long_context(record, price) else price
 
 
+def _scale(fast: float, standard: float, what: str, notes: list[str]) -> float:
+    """How many times the standard rate fast mode charges; 1.0 when the standard rate is zero."""
+    if standard > 0:
+        return fast / standard
+    if fast > 0:
+        notes.append(f"{what}: fast-mode rate cannot be applied to a zero standard rate; priced at standard")
+    return 1.0
+
+
 def _cost(record: UsageRecord, key: str, price: ModelPrice, rates: TokenRates, table: PriceTable,
           notes: list[str]) -> CostBreakdown:
     input_scale = output_scale = 1.0
@@ -219,8 +265,8 @@ def _cost(record: UsageRecord, key: str, price: ModelPrice, rates: TokenRates, t
             notes.append(f"{key}: fast-mode rows priced at standard rates (no fast price in table)")
         else:
             # Cache multipliers stack on top of fast-mode prices.
-            input_scale = price.fast.input / price.input
-            output_scale = price.fast.output / price.output
+            input_scale = _scale(price.fast.input, price.input, f"{key} input", notes)
+            output_scale = _scale(price.fast.output, price.output, f"{key} output", notes)
 
     multiplier = 1.0
     if record.batch:
@@ -249,16 +295,28 @@ def standard_rate_cost(item: PricedRecord, table: PriceTable) -> float:
     return _cost(item.record, item.price_key, item.price, item.price, table, []).total
 
 
+def _covered(price: ModelPrice, day: date) -> bool:
+    """True when a change listed after `valid_until` sets the rates for `day`. A change from
+    before it (an earlier price change) does not cover a newer announced one."""
+    after = price.valid_until or date.min
+    return any(after < change.starting <= day for change in price.changes)
+
+
 def price_record(record: UsageRecord, table: PriceTable) -> PricedRecord | None:
     """Return the record's list-price cost, or None when the model has no price entry."""
     found = table.lookup(record.model)
     if found is None:
         return None
-    key, price = found
+    key, listed = found
     notes: list[str] = []
+    first_day = record.start or record.end
+    price = listed.on(first_day.date() if first_day else None)
     last_day = (record.end or record.start)
-    if price.valid_until and last_day and last_day.date() > price.valid_until:
-        notes.append(f"{key}: list prices changed after {price.valid_until.isoformat()}; traffic after "
-                     f"that date is priced at the old rates here. Update the table with --pricing.")
+    if listed.valid_until and last_day and last_day.date() > listed.valid_until:
+        if not _covered(listed, last_day.date()):
+            notes.append(f"{key}: list prices changed after {listed.valid_until.isoformat()}; traffic after "
+                         f"that date is priced at the old rates here. Update the table with --pricing.")
+        elif listed.on(last_day.date()) != price:
+            notes.append(f"{key}: rows that span a price change are priced at the rates of their first day.")
     cost = _cost(record, key, price, _base_rates(record, price), table, notes)
     return PricedRecord(record=record, cost=cost, price_key=key, price=price, notes=notes)

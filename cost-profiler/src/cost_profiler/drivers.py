@@ -93,11 +93,14 @@ def _route_change(route: str, before: Stats | None, after: Stats | None, f0: flo
 
 
 def spend_change(before: Profile, after: Profile) -> SpendChange | None:
-    """None when neither period has priced spend."""
+    """None when neither period has priced spend, or when only one covers a day or more: a
+    period under a day has no 30-day figure, and its total cannot be set against a longer one's."""
     if not before.priced and not after.priced:
         return None
     f0, f1 = before.monthly_factor, after.monthly_factor
     basis = "per 30 days"
+    if (f0 is None) != (f1 is None):
+        return None
     if f0 is None or f1 is None:
         f0 = f1 = 1.0
         basis = "per period"

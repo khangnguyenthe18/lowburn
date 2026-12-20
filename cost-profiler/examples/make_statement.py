@@ -53,7 +53,8 @@ def main() -> None:
         description=("A sample savings statement: cost per completed task before and after the free fixes in "
                      "the case study, with its 95% interval and what changed spend."),
         canonical="https://khangnguyenthe18.github.io/lowburn/sample-statement.html")
-    args.site.write_text(page, encoding="utf-8")
+    icon = '<link rel="icon" href="favicon.svg" type="image/svg+xml">'   # the site's icon, on the site's copy only
+    args.site.write_text(page.replace("<title>", icon + "<title>", 1), encoding="utf-8")
     print(f"wrote {args.site}")
 
 

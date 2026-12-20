@@ -17,6 +17,7 @@ requests) is kept as the reported cost and compared with list price; it is not u
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +49,9 @@ def _count(data: dict, *keys: str) -> int:
 
 
 def _number(value: Any) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
 
 
 def reported_charge(data: dict) -> float | None:
@@ -61,8 +64,9 @@ def reported_charge(data: dict) -> float | None:
         return None
     if data.get("is_byok") is True:
         upstream = _number(data.get("upstream_inference_cost"))
-        return None if upstream is None else charge + upstream
-    return charge
+        charge = None if upstream is None else charge + upstream
+    # A negative charge is a credit or adjustment, not a request's cost: left out of the comparison.
+    return charge if charge is not None and charge >= 0 else None
 
 
 def generation_record(row: dict) -> UsageRecord:

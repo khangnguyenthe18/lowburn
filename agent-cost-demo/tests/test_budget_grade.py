@@ -87,10 +87,20 @@ def test_grade_failures(change, reason):
     assert any(reason in r for r in result.reasons)
 
 
-def test_amount_not_graded_when_expected_none():
+def test_no_refund_case_needs_a_null_or_zero_amount():
     expected = Expected(order_id="O-1002", action="deny")
-    assert grade({"order_id": "O-1002", "action": "deny", "refund_amount": 12,
-                  "reply_to_customer": "No."}, expected).passed
+    base = {"order_id": "O-1002", "action": "deny", "reply_to_customer": "No."}
+    for amount in (None, 0, 0.0, "0", ""):
+        assert grade({**base, "refund_amount": amount}, expected).passed, amount
+    assert grade(base, expected).passed   # left out entirely
+    result = grade({**base, "refund_amount": 12}, expected)
+    assert not result.passed and result.reasons == ["refund_amount 12 given, but nothing is refunded in this case"]
+
+
+@pytest.mark.parametrize("amount", [float("nan"), "NaN", float("inf"), "-inf", True])
+def test_non_finite_or_boolean_amounts_never_match(amount):
+    result = grade({**GOOD, "refund_amount": amount}, EXPECTED)
+    assert not result.passed and result.reasons[0].startswith("refund_amount")
 
 
 def test_missing_submission_and_word_count():

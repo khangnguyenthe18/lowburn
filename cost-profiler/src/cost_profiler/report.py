@@ -18,11 +18,22 @@ TOP_CUSTOMERS = 10
 def _usd(value: float | None) -> str:
     if value is None:
         return "n/a"
-    if abs(value) >= 100:
-        return f"${value:,.0f}"
-    if abs(value) >= 1:
-        return f"${value:,.2f}"
-    return f"${value:.4f}"
+    sign, value = ("-" if value < 0 else ""), abs(value)
+    if value >= 100:
+        return f"{sign}${value:,.0f}"
+    if value >= 1:
+        return f"{sign}${value:,.2f}"
+    return f"{sign}${value:.4f}"
+
+
+def md_cell(value: object) -> str:
+    """Text for a Markdown table cell: a '|' or a line break in a route, customer or label name
+    from a log would otherwise split the row."""
+    return str(value).replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+
+
+def md_row(cells: list) -> str:
+    return "| " + " | ".join(md_cell(cell) for cell in cells) + " |"
 
 
 def _pct(value: float | None) -> str:
@@ -49,7 +60,7 @@ def _stats_table(title: str, rows: dict[str, Stats], total: float) -> list[str]:
     for name, stats in rows.items():
         share = stats.cost.total / total if total else None
         lines.append(
-            f"| {name} | {_usd(stats.cost.total)} | {_pct(share)} | {stats.requests:,} | "
+            f"| {md_cell(name)} | {_usd(stats.cost.total)} | {_pct(share)} | {stats.requests:,} | "
             f"{_tokens(stats.input_tokens)} | {_pct(stats.cache_hit_rate)} | "
             f"{_tokens(stats.output_tokens)} | {_pct(stats.output_cost_share)} |"
         )
@@ -194,15 +205,15 @@ def _margins(m: MarginSummary | None) -> list[str]:
              f"- **LLM cost over {m.max_cost_share:.0%} of revenue:** {customers_text(len(m.over_threshold))}; "
              f"**costing more than they pay:** {customers_text(len(m.negative))}"]
     if m.unpaid:
-        lines.append(f"- **No revenue on file:** {customers_text(len(m.unpaid))} cost {_usd(m.unpaid_cost)} per 30 days "
+        lines.append(f"- **No revenue (none on file, or $0):** {customers_text(len(m.unpaid))} cost {_usd(m.unpaid_cost)} per 30 days "
                      f"({_pct(m.unpaid_cost / m.cost_total if m.cost_total else None)} of customer-attributed spend)")
     if m.rows:
         lines += ["", "| Customer | LLM cost / 30 days | Revenue / month | LLM cost share |", "|---|---:|---:|---:|"]
-        lines += [f"| {r.customer} | {_usd(r.monthly_cost)} | {_usd(r.monthly_revenue)} | {_pct(r.cost_share)} |"
+        lines += [f"| {md_cell(r.customer)} | {_usd(r.monthly_cost)} | {_usd(r.monthly_revenue)} | {_pct(r.cost_share)} |"
                   for r in m.rows[:TOP_CUSTOMERS]]
     if m.unpaid:
-        lines += ["", "| Customer without revenue on file | LLM cost / 30 days |", "|---|---:|"]
-        lines += [f"| {r.customer} | {_usd(r.monthly_cost)} |" for r in m.unpaid[:5]]
+        lines += ["", "| Customer with no revenue | LLM cost / 30 days |", "|---|---:|"]
+        lines += [f"| {md_cell(r.customer)} | {_usd(r.monthly_cost)} |" for r in m.unpaid[:5]]
     lines += [""] + [f"- {note}" for note in m.notes]
     return lines
 
@@ -217,7 +228,7 @@ def _unusual_days(spikes: list[DaySpend]) -> list[str]:
              "|---|---:|---:|---|---|"]
     for spike in spikes:
         lines.append(f"| {spike.day.isoformat()} | {_usd(spike.cost)} | {spike.ratio_to_median:.1f}x | "
-                     f"{spike.top_route or '-'} | {spike.top_model} |")
+                     f"{md_cell(spike.top_route or '-')} | {md_cell(spike.top_model)} |")
     return lines + [""]
 
 
@@ -234,7 +245,7 @@ def _sizes(rows: list[RouteSizes]) -> list[str]:
     lines = ["## Request sizes", "", "Tokens per request, per route.", "",
              "| Route | Requests | Input p50 | Input p95 | Output p50 | Output p95 | Output max | Input growth per call |",
              "|---|---:|---:|---:|---:|---:|---:|---:|"]
-    lines += [f"| {r.route} | {r.requests:,} | {r.input_p50:,} | {r.input_p95:,} | {r.output_p50:,} | "
+    lines += [f"| {md_cell(r.route)} | {r.requests:,} | {r.input_p50:,} | {r.input_p95:,} | {r.output_p50:,} | "
               f"{r.output_p95:,} | {r.output_max:,} | {growth_text(r)} |" for r in rows]
     return lines + ["", f"- {SIZES_NOTE}", ""]
 
@@ -255,7 +266,7 @@ def _spread(rows: list[CostSpread]) -> list[str]:
         return []
     lines = ["## Cost per request", "", "What one request costs, per route.", "",
              "| " + " | ".join(SPREAD_HEADERS) + " |", "|---|" + "---:|" * (len(SPREAD_HEADERS) - 1)]
-    lines += ["| " + " | ".join(row) + " |" for row in spread_rows(rows)]
+    lines += [md_row(row) for row in spread_rows(rows)]
     return lines + ["", f"- {SPREAD_NOTE}", ""]
 
 
@@ -274,7 +285,7 @@ def _costly(rows: list[CostlyRequest]) -> list[str]:
         return []
     lines = ["## Costliest requests", "", COSTLY_INTRO, "",
              "| " + " | ".join(COSTLY_HEADERS) + " |", "|---|---|---|---|---|---:|---:|---:|---|"]
-    lines += ["| " + " | ".join(cell.replace("|", "\\|") for cell in row) + " |" for row in costly_rows(rows)]
+    lines += [md_row(row) for row in costly_rows(rows)]
     return lines + [""]
 
 
@@ -316,7 +327,7 @@ def _task_routes(profile: Profile) -> list[str]:
         return []
     lines = ["Per route (a task belongs to the route that carried most of its cost):", "",
              "| " + " | ".join(TASK_ROUTE_HEADERS) + " |", "|---|" + "---:|" * (len(TASK_ROUTE_HEADERS) - 1)]
-    return lines + ["| " + " | ".join(row) + " |" for row in rows] + [""]
+    return lines + [md_row(row) for row in rows] + [""]
 
 
 def _task_dict(tasks: TaskStats) -> dict[str, Any]:
@@ -345,7 +356,7 @@ def _findings(profile: Profile, findings: list[Finding]) -> list[str]:
             value *= profile.monthly_factor
         kind = "Free" if finding.kind == FREE else "Needs eval"
         lines.append(
-            f"| {index} | {kind} | {finding.title} | {_usd(value)} | {finding.basis} | {finding.action} |"
+            md_row([index, kind, finding.title, _usd(value), finding.basis, finding.action])
         )
     return lines
 

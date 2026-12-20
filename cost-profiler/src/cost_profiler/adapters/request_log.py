@@ -32,6 +32,8 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -182,20 +184,42 @@ def _is_gemini_usage(usage: dict) -> bool:
     return "prompt_token_count" in usage or "promptTokenCount" in usage
 
 
+_OPENAI_MODEL = re.compile(r"^(?:gpt-|chatgpt-|codex-|o\d+(?:-|$))")
+
+
+def usage_shape(usage: dict) -> str | None:
+    """Which provider's field names the usage object uses, whatever the row says the provider
+    was: a gateway can put one provider's model behind another's response format."""
+    if _is_gemini_usage(usage):
+        return "google"
+    if "prompt_tokens" in usage or "completion_tokens" in usage or "input_tokens_details" in usage:
+        return "openai"
+    if "reasoning_tokens" in (usage.get("output_tokens_details") or {}):
+        return "openai"       # Responses API; Anthropic names the breakdown thinking_tokens
+    if any(key in usage for key in ("cache_creation_input_tokens", "cache_read_input_tokens", "cache_creation")):
+        return "anthropic"
+    return None
+
+
+def provider_from_model(model: str) -> str:
+    """The provider a bare model name belongs to, or 'unknown'."""
+    name = model.strip().lower().removeprefix("models/")
+    if name.startswith("claude"):
+        return "anthropic"
+    if name.startswith("gemini"):
+        return "google"
+    if _OPENAI_MODEL.match(name):
+        return "openai"
+    return "unknown"
+
+
 def _guess_provider(row: dict, usage: dict | None) -> str:
     if row.get("provider"):
         provider = str(row["provider"]).lower()
         return "google" if provider in _GOOGLE_ALIASES else provider
-    if usage and _is_gemini_usage(usage):
-        return "google"
-    if usage and ("prompt_tokens" in usage or "input_tokens_details" in usage):
-        return "openai"
-    model = str(row.get("model", ""))
-    if model.startswith("claude"):
-        return "anthropic"
-    if model.startswith(("gemini", "models/gemini")):
-        return "google"
-    return "unknown"
+    if usage and (shape := usage_shape(usage)):
+        return shape
+    return provider_from_model(str(row.get("model", "")))
 
 
 def anthropic_tokens(usage: dict) -> dict[str, int]:
@@ -269,9 +293,11 @@ def gemini_tokens(usage: dict) -> dict[str, int]:
 
 
 def _usage_tokens(provider: str, usage: dict) -> dict[str, int]:
-    if provider == "google" or _is_gemini_usage(usage):
+    """Token counts read by the usage object's own field names, falling back to the provider."""
+    shape = usage_shape(usage) or provider
+    if shape == "google":
         return gemini_tokens(usage)
-    if provider == "openai":
+    if shape == "openai":
         return openai_tokens(usage)
     return anthropic_tokens(usage)
 
@@ -292,7 +318,7 @@ def money(value: Any) -> float | None:
         amount = float(value)
     except (TypeError, ValueError):
         return None
-    return amount if amount >= 0 else None
+    return amount if math.isfinite(amount) and amount >= 0 else None
 
 
 def reported_cost(row: dict, usage: dict | None) -> float | None:

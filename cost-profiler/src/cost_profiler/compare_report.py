@@ -15,7 +15,7 @@ from .compare import (
     UnitCost,
 )
 from .drivers import BOTH, NEW, RouteChange, SpendChange, spend_change
-from .report import _pct, _period_text, _tokens, _usd
+from .report import _pct, _period_text, _tokens, _usd, md_cell, md_row
 
 TOP_DRIVERS = 8
 
@@ -123,7 +123,7 @@ def _spend_change_lines(sc: SpendChange | None) -> list[str]:
     head = [f"Requests {sc.basis}" if h == "Requests" else h for h in DRIVER_HEADERS]
     lines = ["", "## What changed spend", "", spend_change_summary(sc), "",
              "| " + " | ".join(head) + " |", "|---|---:|---:|---:|---:|---|---|"]
-    lines += ["| " + " | ".join(row) + " |" for row in driver_rows(sc)]
+    lines += [md_row(row) for row in driver_rows(sc)]
     return lines + ["", DRIVER_METHOD]
 
 
@@ -165,8 +165,9 @@ def render_compare_markdown(c: Comparison, title: str = "Savings statement") -> 
         f"- **Task success:** {quality}",
     ]
     if c.period_savings is not None and c.quality.status != QUALITY_DROPPED:
-        monthly = f"; {_usd(c.monthly_savings)} per 30 days" if c.monthly_savings is not None else ""
-        lines.append(f"- **Saved at the after period's volume:** {_usd(c.period_savings)} in the "
+        label, sign = ("Saved", 1) if c.period_savings >= 0 else ("Extra cost", -1)
+        monthly = f"; {_usd(sign * c.monthly_savings)} per 30 days" if c.monthly_savings is not None else ""
+        lines.append(f"- **{label} at the after period's volume:** {_usd(sign * c.period_savings)} in the "
                      f"period{monthly} (before unit cost minus after unit cost, times after units)")
     lines += _spend_change_lines(spend_change(c.before_profile, c.after_profile))
     if c.by_route:
@@ -178,7 +179,7 @@ def render_compare_markdown(c: Comparison, title: str = "Savings statement") -> 
             "|---|---:|---:|---:|---:|---:|",
         ]
         for row in c.by_route:
-            lines.append(f"| {row.name} | {_usd(row.before.value)} | {_usd(row.after.value)} | "
+            lines.append(f"| {md_cell(row.name)} | {_usd(row.before.value)} | {_usd(row.after.value)} | "
                          f"{_signed(row.change)} | {_pct(row.before_share)} | {_pct(row.after_share)} |")
     lines += [
         "",
@@ -188,7 +189,7 @@ def render_compare_markdown(c: Comparison, title: str = "Savings statement") -> 
         "|---|---:|---:|",
     ]
     for model, before, after in c.model_share:
-        lines.append(f"| {model} | {_pct(before)} | {_pct(after)} |")
+        lines.append(f"| {md_cell(model)} | {_pct(before)} | {_pct(after)} |")
     lines += ["", "## Notes", ""]
     lines += [f"- {note}" for note in c.notes]
     return "\n".join(lines) + "\n"

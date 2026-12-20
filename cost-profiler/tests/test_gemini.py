@@ -94,13 +94,21 @@ def test_batch_discount_applies(table):
     assert price_record(record, table).cost.total == pytest.approx(0.75 * 0.5)
 
 
-def test_note_when_traffic_is_after_an_announced_price_change(table):
+def test_traffic_after_an_announced_change_uses_the_new_rates(table):
     before = parse_row({"model": "gemini-3.8-flash", "ts": "2026-12-31T23:00:00Z", "usage": SDK_USAGE})
     after = parse_row({"model": "gemini-3.8-flash", "ts": "2027-01-01T08:00:00Z", "usage": SDK_USAGE})
     undated = parse_row({"model": "gemini-3.8-flash", "usage": SDK_USAGE})
-    assert price_record(before, table).notes == []
-    assert price_record(undated, table).notes == []
-    note = price_record(after, table).notes
+    old, new = price_record(before, table), price_record(after, table)
+    assert old.notes == [] and new.notes == [] and price_record(undated, table).notes == []
+    assert new.cost.total == pytest.approx(2 * old.cost.total)   # input, cache reads and output all double
+    assert new.price.input == 1.5 and old.price.input == 0.75
+
+
+def test_note_when_traffic_is_after_a_change_with_no_new_rates(table):
+    listed = table.models["gemini-3.8-flash"].model_copy(update={"changes": []})
+    bare = table.model_copy(update={"models": {**table.models, "gemini-3.8-flash": listed}})
+    after = parse_row({"model": "gemini-3.8-flash", "ts": "2027-01-01T08:00:00Z", "usage": SDK_USAGE})
+    note = price_record(after, bare).notes
     assert len(note) == 1 and "2026-12-31" in note[0]
 
 

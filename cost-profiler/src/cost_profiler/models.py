@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, NonNegativeInt, model_validator
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, NonNegativeInt, field_validator, model_validator
 
 UNKNOWN_MODEL = "(model not grouped)"
 
@@ -68,6 +68,14 @@ class UsageRecord(BaseModel):
     # Cost the source itself reported (OpenRouter's charge, LiteLLM's spend, usage.cost), in USD.
     # Compared with list price in the report; never used for pricing.
     reported_usd: NonNegativeFloat | None = None
+
+    @field_validator("start", "end")
+    @classmethod
+    def _utc(cls, value: datetime | None) -> datetime | None:
+        """Every time in UTC, so days, periods and windows agree; a time without a zone is UTC."""
+        if value is None:
+            return None
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
     @model_validator(mode="after")
     def _reasoning_within_output(self) -> UsageRecord:

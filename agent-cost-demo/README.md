@@ -55,7 +55,12 @@ cost-profiler report runs/<run>/calls.jsonl                             # full c
 its worst case (full `max_tokens` of output plus an input estimate at the highest input
 rate), and the reservation is replaced by the actual cost. Spend is kept in
 `runs/ledger.json`, so the cap covers all runs together; a later run can lower it but not
-raise it. Every paid call is logged, including calls in a task the cap cut short.
+raise it. Every paid call is logged, including calls in a task the cap cut short. A model
+missing from the price table is reserved and charged at the table's highest rate of each kind.
+If a response cannot be priced, the call is charged its full reservation. The ledger is written
+to a temporary file and then swapped in, so a crash never leaves it half-written; run one paid
+run at a time, since two processes would each keep their own count. Dry runs keep a separate
+`runs/ledger.dry-run.json` that starts from zero on every dry run.
 
 **Other safeguards.** 120-second request timeout, SDK retries with backoff (3), server-side
 refusal fallback (`server-side-fallback-2026-07-01`, `fallbacks: "default"`), an 8-turn limit

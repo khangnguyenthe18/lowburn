@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -139,19 +139,32 @@ def _run_arm(client: Any, arm: Any, cases: list[Case], repeat: int, ledger: Ledg
 
     stop: TaskResult | None = None
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures: list[tuple[Case, Future]] = [
-            (case, pool.submit(provider.run_task, client, arm, case, repeat, ledger)) for case in rest]
-        for case, future in futures:
+        futures: dict[Future, Case] = {
+            pool.submit(provider.run_task, client, arm, case, repeat, ledger): case for case in rest}
+        for future in as_completed(futures):   # in finishing order, so a stop cancels at once
             if future.cancelled():
                 continue
             result = future.result()
-            _report(result, case, calls_out, tasks_out, provider.log_name)
+            _report(result, futures[future], calls_out, tasks_out, provider.log_name)
             if result.stop and stop is None:
                 stop = result
-                for _, pending in futures:
+                for pending in futures:
                     pending.cancel()  # tasks not yet started never start
     if stop is not None:
         raise RunStopped(stop.stop, stop.error or stop.stop)
+
+
+def _new_run_dir(runs_dir: Path, name: str) -> Path:
+    """A new folder for this run; a second run in the same second gets -2, -3 ..."""
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    for attempt in range(1, 100):
+        run_dir = runs_dir / (name if attempt == 1 else f"{name}-{attempt}")
+        try:
+            run_dir.mkdir()
+            return run_dir
+        except FileExistsError:
+            continue
+    raise SystemExit(f"too many runs named {name} in {runs_dir}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -175,9 +188,10 @@ def main(argv: list[str] | None = None) -> int:
     if not cases or args.repeats < 1 or workers < 1:
         raise SystemExit("need at least one case, one repeat and one worker")
     ledger_name = "ledger.dry-run.json" if args.dry_run else "ledger.json"
+    if args.dry_run:   # simulated spend starts at zero each dry run, so dry runs never use up the cap
+        (args.runs_dir / ledger_name).unlink(missing_ok=True)
     ledger = Ledger(args.runs_dir / ledger_name, args.budget, load_price_table())
-    run_dir = args.runs_dir / (datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + ("-dry" if args.dry_run else ""))
-    run_dir.mkdir(parents=True, exist_ok=False)
+    run_dir = _new_run_dir(args.runs_dir, datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + ("-dry" if args.dry_run else ""))
     unit = "simulated $" if args.dry_run else "$"
     print(f"run {run_dir} | {args.provider} | spent so far {unit}{ledger.spent:.2f} of {unit}{ledger.cap:.2f}",
           flush=True)

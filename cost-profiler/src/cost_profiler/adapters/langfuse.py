@@ -53,8 +53,12 @@ def observations(doc: Any) -> list[dict] | None:
     return found
 
 
+_LONG_WRITE = ("1h", "12h")   # Anthropic's 1-hour and OpenAI's 12-hour cache writes
+
+
 def _buckets(usage: dict) -> dict[str, int]:
-    uncached = read = write = output = reasoning = 0
+    """Langfuse usage_details keys are disjoint: each token is counted under one key."""
+    uncached = read = short_write = long_write = output = reasoning = 0
     for key, raw in usage.items():
         if key == "total" or raw in (None, ""):
             continue
@@ -63,15 +67,19 @@ def _buckets(usage: dict) -> dict[str, int]:
         if "cache_read" in name or "cached" in name:
             read += value
         elif "cache_creation" in name or "cache_write" in name:
-            write += value
+            if any(mark in name for mark in _LONG_WRITE):
+                long_write += value
+            else:
+                short_write += value
         elif name.startswith("input"):
             uncached += value
-        elif name.startswith("output"):
+        elif name.startswith("output") or "reasoning" in name or "thinking" in name:
             output += value
             if "reasoning" in name or "thinking" in name:
                 reasoning += value
     return {"uncached_input_tokens": uncached, "cache_read_tokens": read,
-            "cache_write_short_tokens": write, "output_tokens": output, "reasoning_tokens": reasoning}
+            "cache_write_short_tokens": short_write, "cache_write_long_tokens": long_write,
+            "output_tokens": output, "reasoning_tokens": reasoning}
 
 
 def observation_record(obs: dict) -> UsageRecord | None:

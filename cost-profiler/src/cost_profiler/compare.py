@@ -28,6 +28,7 @@ PER_REQUEST = "cost per request"
 SAVED = "saved"
 NO_CHANGE = "no measurable change"
 COST_UP = "cost went up"
+NOT_A_SAVING = "not a saving"   # cost fell, but task success fell by more than the noise
 UNKNOWN = "unknown"
 
 QUALITY_HELD = "held"
@@ -232,7 +233,10 @@ def compare(before: Profile, after: Profile) -> Comparison:
     b = _unit_cost(metric, before.priced)
     a = _unit_cost(metric, after.priced)
     change, low, high = _change(b, a)
+    quality = _quality(before, after)
     verdict = _verdict(change, low, high)
+    if verdict == SAVED and quality.status == QUALITY_DROPPED:
+        verdict = NOT_A_SAVING
 
     period_savings = monthly = None
     if b.value is not None and a.value is not None:
@@ -250,7 +254,7 @@ def compare(before: Profile, after: Profile) -> Comparison:
         low=low,
         high=high,
         verdict=verdict,
-        quality=_quality(before, after),
+        quality=quality,
         period_savings=period_savings,
         monthly_savings=monthly,
         by_route=_routes(metric, before, after),

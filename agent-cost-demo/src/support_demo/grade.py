@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,17 +27,27 @@ def grade(submission: dict[str, Any] | None, expected: Expected) -> Grade:
     action = str(submission.get("action", "")).strip().lower()
     if action != expected.action:
         reasons.append(f"action {action or '(empty)'} != {expected.action}")
+    amount = submission.get("refund_amount")
     if expected.refund_amount is not None:
-        amount = submission.get("refund_amount")
-        try:
-            off = abs(float(amount) - expected.refund_amount)
-        except (TypeError, ValueError):
-            off = None
-        if off is None or off > AMOUNT_TOLERANCE:
+        value = _amount(amount)
+        if value is None or abs(value - expected.refund_amount) > AMOUNT_TOLERANCE:
             reasons.append(f"refund_amount {amount} != {expected.refund_amount:.2f}")
+    elif amount not in (None, "") and _amount(amount) != 0:
+        reasons.append(f"refund_amount {amount} given, but nothing is refunded in this case")
     if not str(submission.get("reply_to_customer", "")).strip():
         reasons.append("empty reply_to_customer")
     return Grade(not reasons, reasons)
+
+
+def _amount(value: Any) -> float | None:
+    """A finite number, else None: NaN or infinity never match an amount."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def word_count(submission: dict[str, Any] | None) -> int:

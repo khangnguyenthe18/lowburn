@@ -9,6 +9,7 @@ Budgets are judged on the 30-day projection of the checked period (its spend per
 from __future__ import annotations
 
 import json
+import math
 import tomllib
 from dataclasses import dataclass, field
 from datetime import date
@@ -28,7 +29,7 @@ from .compare_report import largest_driver_text, spend_change_summary
 from .drivers import spend_change
 from .models import InputError
 from .pricing import STALE_PRICE_DAYS, stale_price_note
-from .report import _pct, _period_text, _usd, trend_dict, trend_text
+from .report import _pct, _period_text, _usd, md_row, trend_dict, trend_text
 
 CRITICAL, WARNING, INFO = "critical", "warning", "info"
 LEVEL_ORDER = {CRITICAL: 0, WARNING: 1, INFO: 2}
@@ -52,9 +53,29 @@ class Settings:
 
 
 def _positive(value: Any, where: str) -> float:
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+    if (not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value)
+            or value <= 0):
         raise InputError(f"{where} must be a positive number, got {value!r}")
     return float(value)
+
+
+_KNOWN_KEYS = {
+    "": {"budget", "checks"},
+    "budget": {"monthly_usd", "alert_at", "routes", "customers"},
+    "checks": {"max_regression", "stale_price_days"},
+}
+
+
+def _table(doc: dict, name: str, where: str) -> dict:
+    """A TOML table; an unknown key is an error, so a typo cannot switch a check off unseen."""
+    value = doc.get(name, {}) if name else doc
+    if not isinstance(value, dict):
+        raise InputError(f"{where}: '{name}' must be a table, like [{name}]")
+    if name in _KNOWN_KEYS and (unknown := sorted(set(value) - _KNOWN_KEYS[name])):
+        allowed = ", ".join(sorted(_KNOWN_KEYS[name]))
+        raise InputError(f"{where}: unknown key {', '.join(map(repr, unknown))} in "
+                         f"{('[' + name + ']') if name else 'the file'}; expected {allowed}")
+    return value
 
 
 def load_settings(path: Path) -> Settings:
@@ -77,14 +98,16 @@ def load_settings(path: Path) -> Settings:
         raise InputError(f"{path}: cannot read file: {exc}") from exc
     except tomllib.TOMLDecodeError as exc:
         raise InputError(f"{path}: invalid TOML: {exc}") from exc
-    budget = doc.get("budget", {})
-    checks = doc.get("checks", {})
+    _table(doc, "", str(path))
+    budget = _table(doc, "budget", str(path))
+    checks = _table(doc, "checks", str(path))
     settings = Settings()
     if "monthly_usd" in budget:
         settings.monthly_budget = _positive(budget["monthly_usd"], "budget.monthly_usd")
-    settings.route_budgets = {k: _positive(v, f"budget.routes.{k}") for k, v in budget.get("routes", {}).items()}
+    settings.route_budgets = {k: _positive(v, f"budget.routes.{k}")
+                              for k, v in _table(budget, "routes", f"{path} [budget]").items()}
     settings.customer_budgets = {k: _positive(v, f"budget.customers.{k}")
-                                 for k, v in budget.get("customers", {}).items()}
+                                 for k, v in _table(budget, "customers", f"{path} [budget]").items()}
     if "alert_at" in budget:
         levels = budget["alert_at"]
         if not isinstance(levels, list) or not levels:
@@ -278,7 +301,7 @@ def render_check_markdown(profile: Profile, alerts: list[Alert], title: str = "C
     if not alerts:
         return "\n".join(lines + ["No alerts."]) + "\n"
     lines += ["| Level | Check | Finding |", "|---|---|---|"]
-    lines += [f"| {a.level} | {a.check} | {a.message} |" for a in alerts]
+    lines += [md_row([a.level, a.check, a.message]) for a in alerts]
     return "\n".join(lines) + "\n"
 
 

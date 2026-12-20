@@ -9,6 +9,7 @@ one cap.
 from __future__ import annotations
 
 import json
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,9 +17,20 @@ from pathlib import Path
 from cost_profiler.adapters.request_log import parse_row
 from cost_profiler.pricing import ModelPrice, PriceTable, price_record
 
-# Used for any model missing from the price table: the most expensive standard rates.
+# A floor for models missing from the price table; the table's own highest rates raise it.
 _CONSERVATIVE = ModelPrice(provider="anthropic", input=10.0, cache_write_short=12.5,
                            cache_write_long=20.0, cache_read=1.0, output=50.0)
+_RATES = ("input", "cache_write_short", "cache_write_long", "cache_read", "output")
+
+
+def conservative_price(table: PriceTable) -> ModelPrice:
+    """The highest rate of each kind across the table (long-context tiers included) and the floor,
+    so a model missing from the table is never reserved or charged below a real one."""
+    tiers = [_CONSERVATIVE, *table.models.values(),
+             *(p.long_context for p in table.models.values() if p.long_context)]
+    return ModelPrice(provider="anthropic", **{rate: max(getattr(t, rate) for t in tiers) for rate in _RATES})
+
+
 _CHARS_PER_TOKEN = 3  # deliberately low, so the input estimate errs high
 
 
@@ -37,6 +49,7 @@ class Ledger:
             raise ValueError("budget must be positive")
         self.path = path
         self.table = table
+        self._fallback = conservative_price(table)
         self._lock = threading.Lock()
         self.spent = 0.0
         self.calls = 0
@@ -55,7 +68,7 @@ class Ledger:
 
     def _price(self, model: str) -> ModelPrice:
         found = self.table.lookup(model)
-        return found[1] if found else _CONSERVATIVE
+        return found[1] if found else self._fallback
 
     def worst_case(self, model: str, request_chars: int, max_tokens: int) -> float:
         price = self._price(model)
@@ -91,10 +104,13 @@ class Ledger:
         priced = price_record(record, self.table)
         if priced is not None:
             return priced.cost.total
-        table = self.table.model_copy(update={"models": {model: _CONSERVATIVE}})
+        table = self.table.model_copy(update={"models": {model: self._fallback}})
         return price_record(record, table).cost.total
 
     def _save(self) -> None:
+        """Write to a temporary file, then replace: a crash mid-write never leaves a broken ledger."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(
+        temporary = self.path.with_name(self.path.name + ".tmp")
+        temporary.write_text(json.dumps(
             {"cap_usd": self.cap, "spent_usd": round(self.spent, 6), "calls": self.calls}, indent=2), "utf-8")
+        os.replace(temporary, self.path)

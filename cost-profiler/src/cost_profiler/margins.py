@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -79,6 +80,8 @@ def _money(raw: str, where: str) -> float:
         value = float(text)
     except ValueError as exc:
         raise InputError(f"{where}: cannot read {raw!r} as an amount") from exc
+    if not math.isfinite(value):
+        raise InputError(f"{where}: cannot read {raw!r} as an amount")
     if value < 0:
         raise InputError(f"{where}: revenue cannot be negative")
     return value

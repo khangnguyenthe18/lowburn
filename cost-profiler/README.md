@@ -53,7 +53,11 @@ spent thinking). Optional fields: `ts`, `provider`, `route`, `task_id`,
 the provider's `msg_`/`chatcmpl-`/`resp_` id or your own), `batch`, `speed`, `inference_geo`,
 `requests`, the prompt (below), how the response ended, and labels. The importers read the id
 too: OpenRouter's generation id, LiteLLM's `request_id`, Langfuse's observation id, and
-OpenTelemetry's `gen_ai.response.id` (else the span id).
+OpenTelemetry's `gen_ai.response.id` (else the span id). Times are converted to UTC; a time with
+no zone (`2026-12-01T09:00:00`) is read as UTC. Token counts are read by the usage object's own
+field names when they show its format (`prompt_tokens`, Responses API details, Gemini's
+`prompt_token_count`, Anthropic's cache fields), since a gateway can return one provider's model in
+another's format; otherwise by `provider`, else by the model name (`claude-`, `gemini-`, `gpt-`, `o3`...).
 
 How a response ended is read from `stop_reason` (Anthropic), `finish_reason` or
 `choices[].finish_reason` (OpenAI Chat), `status` with `incomplete_details.reason` (OpenAI
@@ -121,7 +125,14 @@ hashes. Fingerprints are never written to a baseline file.
 `src/cost_profiler/data/pricing.json` holds Claude API, Gemini Developer API (paid tier,
 Standard) and OpenAI API (Standard tier) list prices with the date they were checked and the
 source. Reports warn when the table was checked more than 60 days ago. A model whose price has
-an announced change carries `valid_until`; records dated after it are flagged in the report.
+an announced change carries `valid_until` and, when the new rates are published, `changes`: a list
+of `{"from": "2027-01-01", "input": ..., "cache_write_short": ..., "cache_write_long": ...,
+"cache_read": ..., "output": ...}`, oldest first. Each record is priced at the rates of its own
+day (an aggregate row at its first day's, with a note when it spans a change), so a period across
+a price change is priced as billed, and the savings estimates use those same rates. Records after
+`valid_until` with no change starting after it are flagged in the report (an earlier change does
+not count). The bundled table has Gemini 3.8 and 3.6 Flash doubling on 2027-01-01 and
+Gemini 4 cache writes at 1.25x input from 2027-01-12.
 A model with a caching minimum (`min_cache_tokens`, set for Gemini) gets a caching estimate over
 only the per-request records at or over it; when none are, the report says caching cannot apply. A model's `smaller` names the next cheaper tier in the same line, used only for the
 right-sizing what-if (Gemini 4 models have none yet). `newer` names a newer model in the same
@@ -134,9 +145,13 @@ Vertex IDs and resource paths (`claude-opus-4-5@20251101`, `publishers/anthropic
 OpenRouter and LiteLLM prefixes (`anthropic/claude-sonnet-4.5`, `openrouter/...`, `bedrock/...`,
 `vertex_ai/...`) and OpenRouter variants (`:nitro`). They are priced at the model maker's list
 price, and the report notes how many rows went through Bedrock, Vertex or OpenRouter, whose own
-bill can differ. OpenRouter `:free` variants and fine-tuned models stay unpriced. A model with no
+bill can differ. OpenRouter `:free` variants and fine-tuned models stay unpriced. A name matches an
+entry exactly, or with only a version after it: a release date (`-20251001`, `-2024-08-06`), a
+three-digit version (`-001`), `-latest`, a Vertex `@` tag, or Gemini's `-customtools` endpoint. Any other ending is another model
+(`gpt-4.1-nano` is not `gpt-4.1`, nor `gpt-4o-realtime-preview` `gpt-4o`). A model with no
 entry is reported as **not priced**: it is never guessed. Add or correct prices with `--pricing my_prices.json`, which has the same
-schema and is merged on top of the bundled table.
+schema and is merged on top of the bundled table; the merged table keeps the older of the two
+`verified_on` dates, since the bundled prices it leaves in place are no newer.
 
 Modeled: cache writes (Claude 5m/1h; OpenAI 30m/12h, billed from GPT-5.6 on and priced as
 input before), cache reads, batch discount, fast mode, US-only inference multiplier, web search,
@@ -221,7 +236,9 @@ the median day and at least 1.5x it, with the route and model that spent most th
 With 10+ whole days it also gives the **trend** in daily spend: a Theil-Sen line (the median of
 all pairwise slopes, so one spike barely moves it) with Sen's 95% interval, called rising or
 falling only when the interval excludes zero, and the next 30 days carried forward on it. The
-first and last days are left out as usually partial.
+first and last days are left out as usually partial, and when most of the days left have no
+traffic (a sampled or partial log) no trend is given. The daily chart shows every calendar day,
+empty ones as gaps.
 
 Free wins are listed before tradeoffs. Confirm every change from usage data afterwards.
 
@@ -233,12 +250,15 @@ outcomes), with a 95% interval from the delta method on the ratio of spend to su
 two periods are treated as independent samples, which is right for two stretches of live
 traffic and errs wide. The verdict is *saved* only when the whole interval is below zero, and
 never when task success fell by more than the noise (a two-proportion interval on the success
-rate); a smaller fall is reported as "lower, within noise". It also lists the
+rate); a smaller fall is reported as "lower, within noise". In `--json` the verdict is one of
+`saved`, `no measurable change`, `cost went up`, `not a saving` (cost fell but task success fell
+beyond the noise) and `unknown`. It also lists the
 change per route present in both periods and the model mix. Aggregated exports give a point
 estimate without an interval; the statement says so.
 
 **What changed spend** explains the bill, not the unit cost. Both periods are put on a 30-day
-basis (or compared as totals when one covers under a day), and each route's change is split into
+basis (compared as totals when both cover under a day, and left out when only one does, since a
+few hours' total cannot be set against weeks of spend), and each route's change is split into
 volume, `(requests after - requests before) x cost per request before`, and cost per request,
 `requests after x change in cost per request`; the two add up to the route's change exactly. The
 cost-per-request part is split by component (uncached input, cache writes, cache reads, output,
@@ -265,7 +285,8 @@ prices) so it can be compared after the raw logs are gone. `check FILES` then ra
 
 The output is Markdown (or `--json`); the exit status is 1 when an alert at `--fail-on` level
 (default `critical`) is present, 2 on bad input, 3 when the check ran but a notification could not
-be delivered (alerts at `--fail-on` still give 1). Budgets and thresholds live in a TOML file:
+be delivered (alerts at `--fail-on` still give 1). Budgets and thresholds live in a TOML file (an unknown key is an error, so a typo cannot turn a
+budget off unnoticed):
 
 ```toml
 [budget]
@@ -331,7 +352,8 @@ secrets, so they are read only from the environment and never printed:
 - A missing or non-https URL is an error before the check runs. Redirects are refused, so the
   alerts go only to the configured host.
 - Each attempt times out after 10 seconds. Network errors, HTTP 429 and 5xx are retried 3 times
-  in all, waiting 1 s then 2 s, or as long as `Retry-After` asks (at most 30 s); other HTTP
+  in all, waiting 1 s then 2 s, or as long as a 429's or 503's `Retry-After` asks, in seconds or
+  as a date (at most 30 s); other HTTP
   errors (such as Slack's `no_service` for a removed webhook) are final. A failed delivery
   prints the reason on stderr and exits 3, after the check output.
 
@@ -349,12 +371,14 @@ In the GitHub Actions job above, store the webhook as a repository secret and pa
 `customer_id`/`user_id`/`tenant`/`account`..., and `monthly_revenue_usd` or `mrr`/`revenue`;
 `$` and thousands separators are accepted). The report then shows each customer's LLM cost per
 30 days as a share of what they pay, flags those above `--max-cost-share` (default 0.3) and those
-who cost more than they pay, and totals the spend on customers with no revenue on file (free
-plans, trials, internal use). It is inference cost only, so the margin it implies is an upper bound.
+who cost more than they pay, and totals the spend on customers who pay nothing (no revenue on
+file, or $0: free plans, trials, internal use). It is inference cost only, so the margin it implies is an upper bound.
 
 `--csv-dir DIR` also writes `breakdown.csv` (spend and tokens by model, route and customer),
 `daily.csv` (with the fitted trend per day when there is one), `opportunities.csv` and, with revenue, `customers.csv`, in UTF-8 with a byte-order
-mark so spreadsheets read accented names correctly.
+mark so spreadsheets read accented names correctly. Text cells that start with `=`, `+`, `-`, `@`,
+a tab or a return get a leading `'`, so a route or customer name from a log cannot run as a
+spreadsheet formula.
 
 ## HTML report
 

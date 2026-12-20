@@ -234,7 +234,8 @@ def _chat_day(rng: random.Random, day: datetime, counter: list[int]) -> list[dic
             prompt = (CHAT_PROMPT if not cached else cached) + message
             fresh = last_at is not None and at - last_at <= timedelta(minutes=5)
             read = cached if fresh else 0
-            rows.append(_row(at, HAIKU, "account-chat", customer, 20, answer, read, prompt - read - 20, task_id))
+            if at < day + timedelta(days=1):   # a chat still open at midnight stops there
+                rows.append(_row(at, HAIKU, "account-chat", customer, 20, answer, read, prompt - read - 20, task_id))
             cached, last_at = prompt + answer, at
             at += _chat_pause(rng)
         rows[-1]["task_success"] = rng.random() < 0.85
@@ -280,13 +281,16 @@ def render_site_page(log: Path, page: Path) -> None:
     profile = build_profile(load_file(log), load_price_table(None))
     findings = find_opportunities(profile, Assumptions(reprice={OPUS: SONNET}))
     margins = customer_margins(profile, load_revenue(log.with_name("sample_revenue.csv")))
-    page.write_text(render_html(profile, findings, title="Sample report: a helpdesk product's LLM spend",
+    html = render_html(profile, findings, title="Sample report: a helpdesk product's LLM spend",
                                 notice=NOTICE, home=("./", "Lowburn"), web_fonts=True,
                                 description=("A sample LLM cost report on synthetic data: spend by model, route, "
                                              "customer and day, cost per completed task, and ranked savings."),
                                 canonical="https://khangnguyenthe18.github.io/lowburn/sample-report.html",
-                                margins=margins, groups={"team": by_label(profile, "team")}),
-                    encoding="utf-8")
+                                margins=margins, groups={"team": by_label(profile, "team")})
+    page.write_text(html.replace("<title>", SITE_ICON + "<title>", 1), encoding="utf-8")
+
+
+SITE_ICON = '<link rel="icon" href="favicon.svg" type="image/svg+xml">'  # the site's icon, on the site's copy only
 
 
 def main() -> None:

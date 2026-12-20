@@ -25,7 +25,7 @@ from pydantic import ValidationError
 from ..models import InputError, UsageRecord
 from ..finish import worst
 from ..prompts import prompt_fields
-from .request_log import request_id_of
+from .request_log import request_id_of, scalar_labels
 
 INFERENCE_OPERATIONS = {"chat", "text_completion", "generate_content"}
 _PROVIDERS = {"gcp.gemini": "google", "gcp.vertex_ai": "google", "gcp.gen_ai": "google",
@@ -103,13 +103,14 @@ def span_record(span: dict, resource: dict[str, Any]) -> UsageRecord | None:
     total_input = _int(attrs, "gen_ai.usage.input_tokens")
     output = _int(attrs, "gen_ai.usage.output_tokens")
     start = _time(span.get("startTimeUnixNano"))
+    end = _time(span.get("endTimeUnixNano")) or start
     route = attrs.get("gen_ai.agent.name") or resource.get("service.name")
     customer = attrs.get("enduser.id") or attrs.get("user.id")
     return UsageRecord(
         provider=_PROVIDERS.get(raw_provider, raw_provider),
         model=str(model).removeprefix("models/"),
         start=start,
-        end=start,
+        end=end,
         uncached_input_tokens=max(0, total_input - cache_read - cache_write),
         cache_read_tokens=cache_read,
         cache_write_short_tokens=cache_write,
@@ -122,7 +123,7 @@ def span_record(span: dict, resource: dict[str, Any]) -> UsageRecord | None:
         request_id=request_id_of({"response": attrs.get("gen_ai.response.id"), "span": span.get("spanId")},
                                  ("response", "span")),
         finish=_finish(attrs.get("gen_ai.response.finish_reasons")),
-        labels={k: str(v) for k, v in resource.items() if isinstance(v, (str, int, float, bool))},
+        labels=scalar_labels(resource),
         # Opt-in content attributes; absent unless the app records prompts.
         **prompt_fields(attrs.get("gen_ai.system_instructions"), attrs.get("gen_ai.input.messages")),
     )

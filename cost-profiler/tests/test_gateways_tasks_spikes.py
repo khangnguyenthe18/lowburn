@@ -66,7 +66,7 @@ def test_gateway_rows_are_priced_grouped_and_noted(table):
 
 def test_haiku_aggregate_note_follows_the_matched_price(table):
     rows = [UsageRecord(provider="anthropic", model="anthropic.claude-haiku-5-5-v1:0", uncached_input_tokens=1_000)]
-    assert any("Claude Haiku 5.5 aggregate rows" in note for note in build_profile(rows, table).notes)
+    assert any("claude-haiku-5-5 aggregate rows" in note for note in build_profile(rows, table).notes)
 
 
 # OpenRouter generation stats ---------------------------------------------------------------

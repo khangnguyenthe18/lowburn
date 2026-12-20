@@ -110,8 +110,12 @@ def _call(client: Any, request: dict[str, Any], ledger: Ledger, arm: GeminiArm) 
     except Exception:
         ledger.release(reservation)
         raise
-    usage = _usage_dict(getattr(response, "usage_metadata", None))
-    cost = ledger.cost_of(arm.model, usage, provider=PROVIDER)
+    try:
+        usage = _usage_dict(getattr(response, "usage_metadata", None))
+        cost = ledger.cost_of(arm.model, usage, provider=PROVIDER)
+    except Exception:
+        ledger.commit(reservation, reservation.amount)   # the call was made: count its worst case
+        raise
     ledger.commit(reservation, cost)
     return response, usage, cost
 

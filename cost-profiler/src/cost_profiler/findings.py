@@ -124,24 +124,28 @@ def _write_premium(item: PricedRecord) -> float:
     return item.cost.cache_write * (1 - plain_rate / weighted_write_rate)
 
 
-def _cacheable(model: str, stats: Stats, profile: Profile, minimum: int | None) -> tuple[Stats, bool]:
-    """The traffic that could read a cache, and whether it includes rows of unknown size.
+def _read_discount(price: ModelPrice) -> float:
+    """Share of the input price a cache read saves."""
+    return 1 - price.cache_read / price.input if price.input else 0.0
+
+
+def _cacheable(model: str, stats: Stats, profile: Profile,
+               minimum: int | None) -> tuple[Stats, bool, list[PricedRecord]]:
+    """The traffic that could read a cache, whether it includes rows of unknown size, and its records.
 
     With no known minimum that is all of it. Otherwise it is per-request rows at or over the
     minimum, plus aggregate rows, whose prompt sizes cannot be checked."""
+    items = [p for p in profile.priced if p.price_key == model]
     if minimum is None:
-        return stats, False
-    pool, unsized = Stats(), False
-    for item in profile.priced:
-        if item.price_key != model:
-            continue
+        return stats, False, items
+    pool, unsized, eligible = Stats(), False, []
+    for item in items:
         record = item.record
-        if not record.per_request:
-            unsized = True
+        if not record.per_request or record.total_input_tokens >= minimum:
+            unsized = unsized or not record.per_request
             pool.add(item)
-        elif record.total_input_tokens >= minimum:
-            pool.add(item)
-    return pool, unsized
+            eligible.append(item)
+    return pool, unsized, eligible
 
 
 def _uncacheable(model: str, profile: Profile, minimum: int) -> Finding:
@@ -164,15 +168,20 @@ def _caching(model: str, stats: Stats, profile: Profile, target: float) -> Findi
         return None
     price = profile.price_table.models[model]
     minimum = price.min_cache_tokens
-    pool, unsized = _cacheable(model, stats, profile, minimum)
+    pool, unsized, items = _cacheable(model, stats, profile, minimum)
     if minimum is not None and not pool.input_tokens:
         return _uncacheable(model, profile, minimum)
     hit = pool.cache_hit_rate
-    if hit is None or hit >= min(LOW_CACHE_HIT, target) or not pool.uncached_input_tokens:
+    paid = pool.cost.uncached_input
+    if hit is None or hit >= min(LOW_CACHE_HIT, target) or not pool.uncached_input_tokens or not paid:
         return None
-    effective_rate = pool.cost.uncached_input / pool.uncached_input_tokens
+    # The read discount at each record's own rates, weighted by what it paid for uncached input,
+    # so a period across a price change uses the rates that were billed.
+    discount = sum(p.cost.uncached_input * _read_discount(p.price) for p in items) / paid
+    if discount <= 0:
+        return None
     moved = min(pool.uncached_input_tokens, (target - hit) * pool.input_tokens)
-    savings = moved * effective_rate * (1 - price.cache_read / price.input)
+    savings = moved * (paid / pool.uncached_input_tokens) * discount
     basis = (f"if the hit rate rose to {target:.0%} (assumption, --target-cache-hit); "
              f"ignores the extra cache writes needed to get there")
     if minimum is not None:
@@ -486,9 +495,8 @@ def _volatile_prefix(profile: Profile) -> list[Finding]:
                 broken.append((item, best))
         if compared < PREFIX_MIN_REQUESTS - 1 or len(broken) < PREFIX_MIN_BROKEN_SHARE * compared:
             continue
-        ratio = 1 - price.cache_read / price.input if price.input else 0.0
-        savings = sum(item.cost.uncached_input * min(1.0, o.rematched / (item.record.prompt_bytes or 1)) * ratio
-                      for item, o in broken)
+        savings = sum(item.cost.uncached_input * min(1.0, o.rematched / (item.record.prompt_bytes or 1))
+                      * _read_discount(item.price) for item, o in broken)
         start = statistics.median_low(o.shared_prefix for _, o in broken)
         end = block_end(start)
         repeated = tokens(statistics.median(o.rematched for _, o in broken))
@@ -610,7 +618,7 @@ def _long_context(profile: Profile) -> list[Finding]:
             title=f"{len(items):,} {noun} on {model} went over the {threshold:,}-token long-context rate",
             savings=near_premium if near_premium > 0 else None,
             basis=(f"a prompt over {threshold:,} tokens bills the whole request at the higher rate; these "
-                   f"requests cost {paid / standard:.1f}x what standard rates would charge. The estimate "
+                   f"requests cost {f'{paid / standard:.1f}x' if standard else 'more than'} what standard rates would charge. The estimate "
                    f"counts the {len(near):,} within {LONG_CONTEXT_NEAR:.0%} of the threshold, which would "
                    f"need at most a fifth of the prompt cut; per-request rows only"),
             action=("Keep prompts under the threshold: drop stale turns and used tool results, retrieve "
@@ -775,9 +783,10 @@ def _newer_model(profile: Profile) -> list[Finding]:
             basis=(f"this period's {model} requests priced on {newer} at list prices, {tokens_note}. It stops "
                    f"saving once total tokens for the same requests rise {headroom:.0%} over today's "
                    f"(more reasoning, longer answers or more turns)"),
-            action=(f"Run your eval on {newer} with real traffic, following the provider's migration guide "
-                    "(newer Claude models think by default, take no sampling parameters and reject prefill), and "
-                    "compare cost per completed task, not per token. Move once the eval holds."),
+            action=(f"Run your eval on {newer} with real traffic, following the provider's migration guide"
+                    + (" (newer Claude models think by default, take no sampling parameters and reject prefill)"
+                       if price.provider == "anthropic" else "")
+                    + ", and compare cost per completed task, not per token. Move once the eval holds."),
         ))
     return findings
 
@@ -796,16 +805,22 @@ def _cached_prefix(item: PricedRecord) -> int:
     return record.cache_read_tokens + record.cache_write_short_tokens + record.cache_write_long_tokens
 
 
-def _duration_cost(sessions: list[list[PricedRecord]], price: ModelPrice, lifetime: float, write: float) -> float:
+def _duration_cost(sessions: list[list[PricedRecord]], lifetime: float, long: bool) -> float:
     """Cache-side cost of the sessions with one cache duration: a turn within `lifetime` of the
     previous turn reads the part both cached and writes the rest; a later one writes it all.
-    First turns keep the reads they had (another task's cache) and write the rest."""
-    read = price.cache_read
+    First turns keep the reads they had (another task's cache) and write the rest. Each turn is
+    priced at its own day's rates."""
+    def rates(item: PricedRecord) -> tuple[float, float]:
+        price = item.price
+        return price.cache_read, price.cache_write_long if long else price.cache_write_short
+
     cost = 0.0
     for turns in sessions:
         first = turns[0].record
+        read, write = rates(turns[0])
         cost += first.cache_read_tokens * read + (_cached_prefix(turns[0]) - first.cache_read_tokens) * write
         for prev, item in zip(turns, turns[1:]):
+            read, write = rates(item)
             prefix = _cached_prefix(item)
             gap = item.record.start.timestamp() - prev.record.start.timestamp()
             if gap <= lifetime:
@@ -832,8 +847,8 @@ def _cache_duration(profile: Profile) -> list[Finding]:
             continue
         price = profile.price_table.models[model]
         short, long_ = CACHE_DURATIONS[price.provider]
-        short_cost = _duration_cost(sessions, price, short, price.cache_write_short)
-        long_cost = _duration_cost(sessions, price, long_, price.cache_write_long)
+        short_cost = _duration_cost(sessions, short, long=False)
+        long_cost = _duration_cost(sessions, long_, long=True)
         long_now = (sum(p.record.cache_write_long_tokens for p in items)
                     > sum(p.record.cache_write_short_tokens for p in items))
         current, other = (long_cost, short_cost) if long_now else (short_cost, long_cost)

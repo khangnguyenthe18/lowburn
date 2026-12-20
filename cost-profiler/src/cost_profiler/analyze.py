@@ -348,7 +348,8 @@ def _sen_interval(slopes: list[float], n: int) -> tuple[float, float]:
 def spend_trend(profile: Profile) -> Trend | None:
     """The trend in daily spend over whole days. The first and last calendar days are dropped
     because they are usually partial; days with no traffic inside the range count as zero.
-    None with fewer than TREND_MIN_DAYS whole days."""
+    None with fewer than TREND_MIN_DAYS whole days, or when most of them have no traffic: such
+    a log is likely sampled or partial, and a line through its zeros says nothing."""
     daily = daily_spend(profile)
     if len(daily) < 3:
         return None
@@ -357,6 +358,8 @@ def spend_trend(profile: Profile) -> Trend | None:
     if n < TREND_MIN_DAYS:
         return None
     ys = [daily.get(first + timedelta(days=i), 0.0) for i in range(n)]
+    if 2 * sum(1 for y in ys if y > 0) < n:
+        return None
     slopes = [(ys[j] - ys[i]) / (j - i) for i in range(n) for j in range(i + 1, n)]
     slope = statistics.median(slopes)
     intercept = statistics.median(y - slope * x for x, y in enumerate(ys))
@@ -464,9 +467,13 @@ def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
         if record.priority_tier:
             notes.add("Priority Tier rows are priced at list rates; under a commitment they bill "
                       "against the commitment instead, so their cost here is overstated.")
-        if priced.price_key == "claude-haiku-5-5" and not record.per_request:
-            notes.add("Claude Haiku 5.5 aggregate rows are priced at the up-to-100K-token rate; "
-                      "prompts over 100K tokens cost 5x more and need per-request logs to price.")
+        if (tier := priced.price.long_context) and not record.per_request:
+            notes.add(f"{priced.price_key} aggregate rows are priced at the standard rate; prompts over "
+                      f"{tier.threshold_input_tokens:,} tokens bill at the long-context rate "
+                      f"({tier.input / priced.price.input:.1f}x input) and need per-request logs to price."
+                      if priced.price.input else
+                      f"{priced.price_key} aggregate rows are priced at the standard rate; prompts over "
+                      f"{tier.threshold_input_tokens:,} tokens need per-request logs to price.")
 
     notes.update(_gateway_note(gateway, models) for gateway, models in gateways.items())
     kinds = {record.per_request for record in records}

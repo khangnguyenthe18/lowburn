@@ -188,7 +188,8 @@ def run_tool(name: str, tool_input: dict, verbose: bool) -> str:
     if name == "lookup_customer":
         result: Any = _customer(tool_input["email"], verbose)
     elif name == "list_orders":
-        orders = [o for o in ORDERS.values() if o["customer_id"] == tool_input["customer_id"]]
+        customer_id = str(tool_input["customer_id"]).strip().upper()
+        orders = [o for o in ORDERS.values() if o["customer_id"].upper() == customer_id]
         if not orders:
             raise ToolError(f"No orders for customer {tool_input['customer_id']!r}")
         orders.sort(key=lambda o: o["ordered_on"], reverse=True)

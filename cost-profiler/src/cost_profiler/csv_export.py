@@ -13,11 +13,22 @@ from .margins import MarginSummary
 from .models import InputError
 
 
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _safe(cell: object) -> object:
+    """Text that a spreadsheet would run as a formula (=, +, -, @, tab or return first) gets a
+    leading apostrophe; names come from the client's logs, so they are not trusted. Numbers stay."""
+    if isinstance(cell, str) and cell.startswith(_FORMULA_START):
+        return "'" + cell
+    return cell
+
+
 def _write(path: Path, header: list[str], rows: list[list]) -> None:
     with path.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(header)
-        writer.writerows(rows)
+        writer.writerows([_safe(cell) for cell in row] for row in rows)
 
 
 def _stats_row(dimension: str, name: str, stats: Stats, total: float) -> list:

@@ -25,14 +25,20 @@ from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
 from ..prompts import prompt_fields
-from .request_log import _json_rows, _time, parse_bool, request_id_of, scalar_labels
+from .request_log import _json_rows, _time, parse_bool, provider_from_model, request_id_of, scalar_labels
 
 _PROVIDERS = {"gemini": "google", "vertex_ai": "google", "vertex_ai_beta": "google",
               "anthropic": "anthropic", "openai": "openai", "azure": "azure"}
 
 
+_SPEND_LOG_FIELDS = ("call_type", "prompt_tokens", "total_tokens", "startTime", "api_key")
+
+
 def is_spend_log_row(row: Any) -> bool:
-    return isinstance(row, dict) and "request_id" in row and "spend" in row
+    """A LiteLLM spend-log row: request_id and spend, plus at least one more of its own fields,
+    so a custom request log that happens to have request_id and spend is not taken for one."""
+    return (isinstance(row, dict) and "request_id" in row and "spend" in row
+            and any(key in row for key in _SPEND_LOG_FIELDS))
 
 
 def _dict(value: Any) -> dict:
@@ -49,12 +55,7 @@ def _provider(row: dict) -> str:
     raw = str(row.get("custom_llm_provider") or "").lower()
     if raw:
         return _PROVIDERS.get(raw, raw)
-    model = str(row.get("model", ""))
-    if model.startswith("claude"):
-        return "anthropic"
-    if model.startswith(("gemini", "models/gemini")):
-        return "google"
-    return "unknown"
+    return provider_from_model(str(row.get("model", "")))
 
 
 def _prompt(row: dict) -> dict:

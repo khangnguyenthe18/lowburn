@@ -11,7 +11,7 @@ Colors are Lowburn's three: ink #0A070A, paper #FDFBFD, blue #154BCE, and mixes 
 from __future__ import annotations
 
 import statistics
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 from typing import Any
 
@@ -159,12 +159,15 @@ def _daily_chart(daily: dict[date, float], spikes: list[DaySpend], trend: Trend 
     if len(daily) < 2:
         return ""
     spike_days = {spike.day: spike for spike in spikes}
+    median = statistics.median(daily.values())   # of days with traffic, as the unusual-day multiples
+    first, last = min(daily), max(daily)
+    daily = {first + timedelta(days=i): daily.get(first + timedelta(days=i), 0.0)
+             for i in range((last - first).days + 1)}   # one slot per calendar day, empty ones included
     width, height, left, bottom, top_pad = 760, 200, 8, 26, 26
     plot_w, plot_h = width - 2 * left, height - bottom - top_pad
     slot = plot_w / len(daily)
     bar_w = max(1.0, slot - 2)
     peak = max(daily.values()) or 1
-    median = statistics.median(daily.values())
     base = top_pad + plot_h
     marks = []
     for index, (day, cost) in enumerate(daily.items()):
@@ -335,13 +338,13 @@ def _margins(m: MarginSummary | None) -> str:
              f"LLM calls take over {m.max_cost_share:.0%} of revenue for {customers_text(len(m.over_threshold))} and "
              f"more than all of it for {customers_text(len(m.negative))}.")
     if m.unpaid:
-        intro += (f" {customers_text(len(m.unpaid))} with no revenue on file cost {_e(_usd(m.unpaid_cost))} per 30 days.")
+        intro += (f" {customers_text(len(m.unpaid))} with no revenue (none on file, or $0) cost {_e(_usd(m.unpaid_cost))} per 30 days.")
     intro += "</p>"
     rows = [[r.customer, _usd(r.monthly_cost), _usd(r.monthly_revenue), _pct(r.cost_share)] for r in m.rows[:TOP_CUSTOMERS]]
     table = _table(["Customer", "LLM cost / 30 days", "Revenue / month", "LLM cost share"], rows) if rows else ""
     unpaid = ""
     if m.unpaid:
-        unpaid = "<h3>Without revenue on file</h3>" + _table(
+        unpaid = "<h3>No revenue (none on file, or $0)</h3>" + _table(
             ["Customer", "LLM cost / 30 days"], [[r.customer, _usd(r.monthly_cost)] for r in m.unpaid[:5]])
     notes = "".join(f"<li>{_e(n)}</li>" for n in m.notes)
     return f'<section><h2>Customer margin</h2>{intro}{table}{unpaid}<ul class="notes">{notes}</ul></section>'
