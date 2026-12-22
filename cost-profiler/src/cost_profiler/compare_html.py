@@ -1,12 +1,13 @@
-"""Render a before/after comparison as one self-contained HTML page: a savings statement to hand
-to a client, with the verdict, its 95% interval, why spend changed, and the route and model detail.
-Uses the report page's styles, so both read as one product."""
+"""Render a before/after comparison as one self-contained HTML page: a savings statement to hand to a client
+(see html_page.py). The cover carries the verdict and what one completed task pays for now, at the scale of
+what it paid before: money no longer spent is the empty part of the graph, and a bracket spans money added."""
 
 from __future__ import annotations
 
 import math
 
-from .compare import NO_CHANGE, PER_TASK, QUALITY_DROPPED, SAVED, Comparison
+from .analyze import Profile
+from .compare import COST_UP, NO_CHANGE, PER_TASK, QUALITY_DROPPED, SAVED, Comparison
 from .compare_report import (
     DRIVER_HEADERS,
     DRIVER_METHOD,
@@ -20,16 +21,19 @@ from .compare_report import (
     spend_change_summary,
 )
 from .drivers import SpendChange, spend_change
-from .html_report import CSS, FONT_LINK, _bar_path, _e, _short, _table
+from .flame import Frame, flame, spend_by_part
+from .flame_html import draw
+from .html_page import Section, _e, figures, minus, notes_list, page, table
 from .report import _pct, _period_text, _usd
 
-VOLUME_COLOR, UNIT_COLOR = "#154bce", "#0a070a"
-EXTRA_CSS = """
-.verdict { font: 700 1.35rem/1.3 var(--display); margin: 1rem 0 0.5rem; max-width: 60ch; }
-.verdict.saved { color: var(--blue); }
-.key.volume { background: #154bce; }
-.key.unit { background: #0a070a; }
-"""
+FOOTER = ("Made with cost-profiler. Both periods are priced at the same list prices from the token counts "
+          "in the input.")
+TICK_EDGE = 0.05     # axis labels closer than this to either end would stick out of a phone's screen
+MOVE_WIDTH = 30      # percent of the drawing the longest bar takes on each side of zero, leaving room for its label
+
+
+def _unit(c: Comparison) -> str:
+    return "completed task" if c.metric == PER_TASK else "request"
 
 
 def _ticks(lo: float, hi: float) -> list[float]:
@@ -39,37 +43,40 @@ def _ticks(lo: float, hi: float) -> list[float]:
     return [i * step for i in range(first, math.floor(hi / step) + 1)]
 
 
-def _interval_chart(change: float, low: float | None, high: float | None) -> str:
+def render_interval(change: float, low: float | None, high: float | None) -> str:
     """The change on an axis that always shows zero, with its 95% interval as a band around it."""
     lo = min(0.0, change, low if low is not None else change)
     hi = max(0.0, change, high if high is not None else change)
-    margin = max((hi - lo) * 0.18, 0.05)
+    margin = max((hi - lo) * 0.22, 0.06)      # room for the labels at the band's ends
     lo, hi = lo - margin, hi + margin
-    width, pad, axis_y, band_y = 760, 24, 64, 34
-    halo = 'paint-order="stroke" stroke="#fdfbfd" stroke-width="5" stroke-linejoin="round"'
 
-    def x(value: float) -> float:
-        return pad + (value - lo) / (hi - lo) * (width - 2 * pad)
+    def at(value: float) -> str:
+        return f"{100 * (value - lo) / (hi - lo):.2f}%"
 
-    ticks = [f'<line x1="{x(v):.1f}" y1="{axis_y}" x2="{x(v):.1f}" y2="{axis_y + 5}" stroke="#555255"/>'
-             f'<text x="{x(v):.1f}" y="{axis_y + 20}" text-anchor="middle" font-size="13" class="muted">'
-             f'{_e(f"{v:+.0%}" if abs(v) > 1e-9 else "0")}</text>' for v in _ticks(lo, hi)]
-    marks = []
+    ticks = "".join(f'<span class="tick" style="left:{at(v)}">{_e(minus(f"{v:+.0%}") if abs(v) > 1e-9 else "0")}</span>'
+                    for v in _ticks(lo, hi) if TICK_EDGE <= (v - lo) / (hi - lo) <= 1 - TICK_EDGE)
+    label, band = f"Change {_signed(change)}", ""
     if low is not None and high is not None:
-        marks.append(f'<rect x="{x(low):.1f}" y="{band_y - 4}" width="{max(2.0, x(high) - x(low)):.1f}" height="8" '
-                     f'rx="4" fill="#c3cff1"><title>{_e(f"95% interval {_signed(low)} to {_signed(high)}")}</title></rect>'
-                     f'<text x="{x(low) - 8:.1f}" y="{band_y + 5}" text-anchor="end" font-size="13" {halo}>'
-                     f'{_e(_signed(low))}</text>'
-                     f'<text x="{x(high) + 8:.1f}" y="{band_y + 5}" font-size="13" {halo}>{_e(_signed(high))}</text>')
-    marks.append(f'<circle cx="{x(change):.1f}" cy="{band_y}" r="7" fill="#154bce" stroke="#fdfbfd" stroke-width="2">'
-                 f'<title>{_e(f"Change {_signed(change)}")}</title></circle>'
-                 f'<text x="{x(change):.1f}" y="{band_y - 14}" text-anchor="middle" font-size="15" font-weight="600" '
-                 f'{halo}>{_e(_signed(change))}</text>')
-    label = (f"Change {_signed(change)}" + (f", 95% interval {_signed(low)} to {_signed(high)}" if low is not None else ""))
-    return (f'<figure class="chart"><svg viewBox="0 0 {width} {axis_y + 28}" role="img" aria-label="{_e(label)}">'
-            f'<line x1="{pad}" y1="{axis_y}" x2="{width - pad}" y2="{axis_y}" stroke="#555255"/>'
-            f'<line x1="{x(0):.1f}" y1="8" x2="{x(0):.1f}" y2="{axis_y}" stroke="#555255" stroke-dasharray="3 3"/>'
-            f'{"".join(ticks)}{"".join(marks)}</svg></figure>')
+        label += f", 95% interval {_signed(low)} to {_signed(high)}"
+        band = (f'<span class="band" style="left:{at(low)};width:{100 * (high - low) / (hi - lo):.2f}%"></span>'
+                f'<span class="end low" style="left:{at(low)}">{_e(minus(_signed(low)))}</span>'
+                f'<span class="end" style="left:{at(high)}">{_e(minus(_signed(high)))}</span>')
+    return (f'<figure class="interval" role="img" aria-label="{_e(label)}"><span class="axis"></span>'
+            f'<span class="zero" style="left:{at(0.0)}"></span>{band}'
+            f'<span class="point" style="left:{at(change)}"></span>'
+            f'<span class="is" style="left:{at(change)}">{_e(minus(_signed(change)))}</span>{ticks}</figure>')
+
+
+def _move(route: str, value: float, scale: float, zero: float, kind: str, what: str, basis: str) -> str:
+    """One bar from the zero line: to the left when spend fell."""
+    if not value:
+        return ""
+    length = abs(value) * scale
+    left, label = (zero - length, zero - length) if value < 0 else (zero, zero + length)
+    side = ' class="left"' if value < 0 else ""
+    return (f'<div class="move {kind}" title="{_e(f"{route}: {signed_usd(value)} {basis} from {what}")}">'
+            f'<i style="left:{left:.2f}%;width:{length:.2f}%"></i>'
+            f'<span{side} style="left:{label:.2f}%">{_e(minus(signed_usd(value)))}</span></div>')
 
 
 def _driver_chart(sc: SpendChange) -> str:
@@ -77,113 +84,102 @@ def _driver_chart(sc: SpendChange) -> str:
     routes = [r for r in sc.routes[:TOP_DRIVERS] if r.volume or r.unit]
     if not routes:
         return ""
-    width, name_w, value_w, bar_h, gap, row_h = 760, 180, 90, 12, 4, 44
-    top = max(max(abs(r.volume), abs(r.unit)) for r in routes) or 1.0
-    has_negative = any(r.volume < 0 or r.unit < 0 for r in routes)
-    plot = width - name_w - 2 * value_w
-    zero = name_w + value_w + (plot / 2 if has_negative else 0)
-    scale = (plot / 2 if has_negative else plot) / top
-    marks = []
-    for index, r in enumerate(routes):
-        y = index * row_h + 6
-        marks.append(f'<text x="{name_w - 12}" y="{y + bar_h + 6}" text-anchor="end" font-size="14">{_e(_short(r.route))}</text>')
-        for offset, value, color, what in ((0, r.volume, VOLUME_COLOR, "volume"),
-                                           (bar_h + gap, r.unit, UNIT_COLOR, "cost per request")):
-            if not value:
-                continue
-            length = max(2.0, abs(value) * scale)
-            by = y + offset
-            # Negative bars are drawn as positive ones and mirrored about the zero line.
-            mirror = f' transform="translate({2 * zero:.1f},0) scale(-1,1)"' if value < 0 else ""
-            label_x, anchor = (zero + length + 6, "start") if value > 0 else (zero - length - 6, "end")
-            marks.append(f'<g><title>{_e(f"{r.route}: {signed_usd(value)} {sc.basis} from {what}")}</title>'
-                         f'<path d="{_bar_path(zero, by, length, bar_h)}" fill="{color}"{mirror}/>'
-                         f'<text x="{label_x:.1f}" y="{by + bar_h - 1}" text-anchor="{anchor}" font-size="12">'
-                         f'{_e(signed_usd(value))}</text>'
-                         f'<rect x="0" y="{by - 1}" width="{width}" height="{bar_h + 2}" fill="transparent"/></g>')
-    height = len(routes) * row_h
-    legend = ('<p class="legend"><span><span class="key volume"></span>From volume (more or fewer requests)</span>'
-              '<span><span class="key unit"></span>From cost per request</span></p>')
-    return (f'<figure class="chart">{legend}<svg viewBox="0 0 {width} {height}" role="img" '
-            f'aria-label="Change in spend by route, from volume and from cost per request">'
-            f'<line x1="{zero:.1f}" y1="0" x2="{zero:.1f}" y2="{height}" stroke="#555255"/>'
-            f'{"".join(marks)}</svg></figure>')
+    fell = any(r.volume < 0 or r.unit < 0 for r in routes)
+    zero = 50.0 if fell else 0.0
+    scale = (MOVE_WIDTH if fell else 2 * MOVE_WIDTH) / max(max(abs(r.volume), abs(r.unit)) for r in routes)
+    rows = "".join(f'<li><span class="name">{_e(r.route)}</span><div>'
+                   f'{_move(r.route, r.volume, scale, zero, "volume", "volume", sc.basis)}'
+                   f'{_move(r.route, r.unit, scale, zero, "unit", "cost per request", sc.basis)}</div></li>' for r in routes)
+    return ('<figure aria-label="Change in spend by route, from volume and from cost per request" style="margin:0">'
+            '<div class="legend"><span><span class="key"></span>From volume (more or fewer requests)</span>'
+            '<span><span class="key ink"></span>From cost per request</span></div>'
+            f'<ul class="moves" style="--zero:{zero:g}%">{rows}</ul></figure>')
 
 
-def _figures(c: Comparison) -> str:
+def _summary(c: Comparison) -> str:
     q = c.quality
-    items = [("lead", "Change in " + ("cost per completed task" if c.metric == PER_TASK else "cost per request"),
-              _signed(c.change)),
-             ("", "Before", f"{_usd(c.before.value)}"), ("", "After", f"{_usd(c.after.value)}")]
+    saved = c.verdict == SAVED and q.status != QUALITY_DROPPED
+    items = [("Change in cost per " + _unit(c), _signed(c.change)),
+             ("Before", _usd(c.before.value)), ("After", _usd(c.after.value))]
     if q.before is not None and q.after is not None:
-        items.append(("", f"Task success (before: {_pct(q.before)})", _pct(q.after)))
+        items.append((f"Task success (before: {_pct(q.before)})", _pct(q.after)))
     if c.monthly_savings is not None and q.status != QUALITY_DROPPED:
         label = "Saved per 30 days" if c.monthly_savings >= 0 else "Extra cost per 30 days"
-        items.append(("", label, _usd(abs(c.monthly_savings))))
-    cells = "".join(f'<div class="{cls}"><dt>{_e(label)}</dt><dd>{_e(value)}</dd></div>' for cls, label, value in items)
-    return f'<dl class="figures">{cells}</dl>'
+        items.append((label, _usd(abs(c.monthly_savings))))
+    return f'<p class="verdict{" saved" if saved else ""}">{_e(_verdict_text(c))}</p>{figures(items)}'
 
 
-def _result(c: Comparison) -> str:
-    saved = c.verdict == SAVED and c.quality.status != QUALITY_DROPPED
-    chart = _interval_chart(c.change, c.low, c.high) if c.change is not None else ""
+def _graph(c: Comparison, profile: Profile, value: float | None) -> Frame | None:
+    """What one completed task (or request) paid for: the spend the metric counts, scaled to it."""
+    items = [p for p in profile.priced if p.record.task_id is not None] if c.metric == PER_TASK else profile.priced
+    root = flame(spend_by_part(items), f"One {_unit(c)}")
+    return root.scaled(value / root.cost) if value and root.cost > 0 else None
+
+
+def _difference(c: Comparison) -> str | None:
+    """What the graph says about the money that went, or the money that was added."""
+    if c.change is None or abs(c.change) < 0.005:      # it would say 0%
+        return None
+    if c.change < 0 and c.quality.status == QUALITY_DROPPED:
+        return "Cheaper, but fewer tasks were completed."
+    size = f"{abs(c.change):.0%}"
+    if c.verdict in (SAVED, COST_UP):
+        return f"{size} {'less' if c.change < 0 else 'more'} per {_unit(c)}."
+    return f"{size} {'lower' if c.change < 0 else 'higher'} per {_unit(c)}, within the noise."
+
+
+def _result(c: Comparison) -> Section:
+    chart = render_interval(c.change, c.low, c.high) if c.change is not None else ""
     detail = (f"Measured on {METRIC_TEXT[c.metric]}. Before: {_usd(c.before.value)} over {_units(c, c.before)}. "
               f"After: {_usd(c.after.value)} over {_units(c, c.after)}.")
     if c.verdict == NO_CHANGE:
         detail += " The interval includes zero, so the data cannot tell this change from noise."
-    return (f"<section><h2>Result</h2>{_figures(c)}"
-            f'<p class="verdict{" saved" if saved else ""}">{_e(_verdict_text(c))}</p>{chart}<p>{_e(detail)}</p></section>')
+    return Section("result", "Result", f"{chart}<p>{_e(detail)}</p>")
 
 
-def _drivers(sc: SpendChange | None) -> str:
+def _paid_for(c: Comparison, before: Frame | None, after: Frame | None) -> Section | None:
+    if before is None or after is None:
+        return None
+    widest = max(before.cost, after.cost)
+    graphs = "".join(f"<h3>{when}: {_e(_usd(root.cost))}</h3>"
+                     + draw(root, f"{when}: cost of one {_unit(c)}, by route, model and token type", before=widest, on_paper=True)
+                     for when, root in (("Before", before), ("After", after)))
+    return Section("paid-for", f"What one {_unit(c)} pays for", f"<p>Both at the same scale: width is money.</p>{graphs}",
+                   "What it pays for")
+
+
+def _drivers(sc: SpendChange | None) -> Section | None:
     if sc is None or not sc.routes:
-        return ""
+        return None
     head = [f"Requests {sc.basis}" if h == "Requests" else h for h in DRIVER_HEADERS]
-    return (f"<section><h2>What changed spend</h2><p>{_e(spend_change_summary(sc))}</p>{_driver_chart(sc)}"
-            f'{_table(head, driver_rows(sc), frozenset({5, 6}))}<ul class="notes"><li>{_e(DRIVER_METHOD)}</li></ul></section>')
+    rows = [[cell.replace(" -> ", " to ") for cell in row] for row in driver_rows(sc)]
+    return Section("drivers", "What changed spend", f"<p>{_e(spend_change_summary(sc))}</p>{_driver_chart(sc)}"
+                   + table(head, rows, prose=frozenset({5, 6})) + notes_list([DRIVER_METHOD]))
 
 
-def _routes(c: Comparison) -> str:
+def _routes(c: Comparison) -> Section | None:
     if not c.by_route:
-        return ""
-    noun = "cost per completed task" if c.metric == PER_TASK else "cost per request"
+        return None
     rows = [[r.name, _usd(r.before.value), _usd(r.after.value), _signed(r.change), _pct(r.before_share),
              _pct(r.after_share)] for r in c.by_route]
-    return (f"<section><h2>By route</h2><p>The {noun} of each route present in both periods.</p>"
-            f"{_table(['Route', 'Before', 'After', 'Change', 'Share of spend before', 'Share after'], rows)}</section>")
+    return Section("routes", "By route", f"<p>The cost per {_unit(c)} of each route present in both periods.</p>"
+                   + table(["Route", "Before", "After", "Change", "Share of spend before", "Share after"], rows))
 
 
-def _models(c: Comparison) -> str:
+def _models(c: Comparison) -> Section:
     rows = [[model, _pct(before), _pct(after)] for model, before, after in c.model_share]
-    return f"<section><h2>Model mix</h2><p>Share of spend.</p>{_table(['Model', 'Before', 'After'], rows)}</section>"
+    return Section("models", "Model mix", "<p>Share of spend.</p>" + table(["Model", "Before", "After"], rows))
 
 
 def render_compare_html(c: Comparison, title: str = "Savings statement", *, notice: str | None = None,
                         home: tuple[str, str] | None = None, web_fonts: bool = False,
                         description: str | None = None, canonical: str | None = None) -> str:
-    """notice, home, web_fonts, description and canonical work as in html_report.render_html."""
-    head_extra = FONT_LINK if web_fonts else ""
-    if description:
-        head_extra += f'<meta name="description" content="{_e(description)}">'
-    if canonical:
-        head_extra += f'<link rel="canonical" href="{_e(canonical)}">'
-    home_link = f'<a class="home" href="{_e(home[0])}">{_e(home[1])}</a>' if home else ""
-    notice_box = f'<p class="notice">{_e(notice)}</p>' if notice else ""
+    """notice, home, web_fonts, description and canonical: see html_page.page."""
+    before, after = _graph(c, c.before_profile, c.before.value), _graph(c, c.after_profile, c.after.value)
+    cover = (draw(after, f"What one {_unit(c)} costs now, against what it cost before",
+                  before=before.cost if before else None, difference=_difference(c)) if after else "")
     periods = f"Before: {_period_text(c.before_profile)}. After: {_period_text(c.after_profile)}."
-    notes = "".join(f"<li>{_e(note)}</li>" for note in c.notes)
-    body = [
-        f'<header>{home_link}<h1>{_e(title)}</h1><p class="meta">{_e(periods)}</p>{notice_box}</header>',
-        _result(c),
-        _drivers(spend_change(c.before_profile, c.after_profile)),
-        _routes(c),
-        _models(c),
-        f'<section><h2>Notes</h2><ul class="notes">{notes}</ul></section>',
-    ]
-    return (
-        "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        f"<title>{_e(title)}</title>{head_extra}<style>{CSS}{EXTRA_CSS}</style></head>"
-        f"<body><main class=\"page\">{''.join(body)}"
-        "<footer>Made with cost-profiler. Both periods are priced at the same list prices from the token counts "
-        "in the input.</footer></main></body></html>\n"
-    )
+    sections = [_result(c), _paid_for(c, before, after), _drivers(spend_change(c.before_profile, c.after_profile)),
+                _routes(c), _models(c), Section("notes", "Notes", notes_list(c.notes))]
+    return page(title, periods, _summary(c), cover, sections, FOOTER, notice=notice, home=home, web_fonts=web_fonts,
+                description=description, canonical=canonical)

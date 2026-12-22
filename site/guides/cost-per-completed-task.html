@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cost per completed task: the number to cut | Lowburn</title>
   <meta name="description" content="Why price per call and price per token mislead when you cut LLM costs, how to compute cost per completed task, and what to log to get it.">
-  <link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/guides/cost-per-completed-task.html">
   <meta property="og:title" content="Cost per completed task: the number to cut">
   <meta property="og:description" content="Why price per call and price per token mislead when you cut LLM costs, how to compute cost per completed task, and what to log to get it.">
   <meta property="og:type" content="article">
@@ -13,89 +12,82 @@
   <meta property="og:image" content="https://khangnguyenthe18.github.io/lowburn/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Lowburn: cut your AI burn, not your quality. A support agent 33% cheaper per resolved ticket.">
+  <meta property="og:image:alt" content="Lowburn: cut your AI burn, not your quality. One solved support ticket, a third cheaper than before.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#f2f0f2">
+  <meta name="theme-color" content="#0a070a">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap">
-  <link rel="stylesheet" href="../styles.css">
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Cost per completed task: the number to cut", "description": "Why price per call and price per token mislead when you cut LLM costs, how to compute cost per completed task, and what to log to get it.", "url": "https://khangnguyenthe18.github.io/lowburn/guides/cost-per-completed-task.html", "inLanguage": "en", "publisher": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}, "author": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}, "image": "https://khangnguyenthe18.github.io/lowburn/og.png"}</script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;display=swap">
+  <link rel="stylesheet" href="../styles.css?v=aec694ec63">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "url": "https://khangnguyenthe18.github.io/lowburn/guides/cost-per-completed-task.html", "headline": "Cost per completed task: the number to cut", "image": "https://khangnguyenthe18.github.io/lowburn/og.png", "inLanguage": "en", "author": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}, "publisher": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}}</script>
+  <link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/guides/cost-per-completed-task.html">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-
-  <header class="site-head tint">
+  <header class="site-head">
     <div class="wrap">
-      <a class="mark" href="../index.html" aria-label="Lowburn home">
-        <svg viewBox="0 0 22 30" aria-hidden="true"><path d="M11 1S3 10 3 18.5a8 8 0 0 0 16 0C19 10 11 1 11 1Z" fill="#154bce"/><path d="M11 13s-3.5 3.6-3.5 6.4a3.5 3.5 0 0 0 7 0C14.5 16.6 11 13 11 13Z" fill="#fdfbfd"/></svg>
-        Lowburn
-      </a>
-      <nav class="site-nav" aria-label="Main">
+      <a class="brand" href="../index.html" aria-label="Lowburn home"><svg class="mark" viewBox="0 0 24 23" aria-hidden="true"><path d="M0 18h24v5H0z" fill="currentColor"/><path d="M0 12h16v5H0z" fill="#a9cfff"/><path d="M0 6h10v5H0z" fill="#4c8df6"/><path d="M0 0h5v5H0z" fill="#154bce"/></svg>Lowburn</a>
+      <button class="menu-button" type="button" popovertarget="menu">Menu</button>
+      <nav id="menu" class="menu" popover aria-label="Main">
+        <a href="../profile.html">Profile a log</a>
         <a href="../case-study.html">Case study</a>
-        <a href="../sample-report.html">Sample report</a>
-        <a href="index.html">Guides</a>
-        <a href="../index.html#engagement">How it works</a>
-        <a href="../index.html#faq">FAQ</a>
-        <a class="button" href="../index.html#contact">Request a snapshot</a>
+        <a href="../index.html#services">Services</a>
+        <a href="../guides/index.html" aria-current="true">Guides</a>
+        <a href="../index.html#contact">Contact</a>
       </nav>
+      <script>document.getElementById("menu").addEventListener("click", (e) => { if (e.target.closest("a")) e.currentTarget.hidePopover?.(); });</script>
     </div>
   </header>
-
   <main id="main">
-    <section class="hero tint" aria-labelledby="g-title">
-      <div class="wrap">
-        <h1 id="g-title" class="guide-title">Cost per completed task: the number to cut</h1>
-        <p class="lede">Cheaper calls are not a saving if more tasks fail. Divide everything you spent by the tasks that actually succeeded, and most bad cost cuts show up at once.</p>
-        <p class="meta-line">A short guide. The example numbers come from the case study, measured in December 2026.</p>
-      </div>
-    </section>
+<article aria-labelledby="g-title">
+  <div class="cover">
+    <div class="wrap">
+      <h1 id="g-title">Cost per completed task: the number to cut</h1>
+      <p class="lede">Cheaper calls are not a saving if more tasks fail. Divide everything you spent by the tasks that actually succeeded, and most bad cost cuts show up at once.</p>
+      <p class="base">A short guide. The example numbers come from the case study, measured in December 2026.</p>
+    </div>
+  </div>
+  <div class="wrap article prose">
+<h2>The definition</h2>
+<p>Cost per completed task is every dollar spent on a workload in a period, failed and abandoned attempts included, divided by the number of tasks that succeeded in that period.</p>
+<pre class="wraps"><code>cost per completed task = spend on all tasks / tasks that succeeded</code></pre>
+<p>A task is whatever your users came for: a resolved ticket, an answered question, an extracted invoice. It may take one model call or forty.</p>
 
-    <section class="band" aria-label="Guide">
-      <div class="wrap">
-        <div class="prose article">
-          <h2>The definition</h2>
-          <p>Cost per completed task is every dollar spent on a workload in a period, failed and abandoned attempts included, divided by the number of tasks that succeeded in that period.</p>
-          <pre><code>cost per completed task = spend on all tasks / tasks that succeeded</code></pre>
-          <p>A task is whatever your users came for: a resolved ticket, an answered question, an extracted invoice. It may take one model call or forty.</p>
+<h2>Why the price of a call misleads</h2>
+<p>Most cost cuts change more than the price of a call. A smaller model, a lower reasoning setting or a shorter prompt can each make tasks fail more often, take more turns or trigger more retries. Price per call and price per token see none of that.</p>
+<p>An illustration, not a measurement: a workload spends $100 on 1,000 tasks and 900 succeed, so a completed task costs $0.111. A change cuts spend per task by 10%, but success falls to 800. Now $90 buys 800 completed tasks, at $0.1125 each: slightly more than before, although every call got cheaper.</p>
+<p>It works the other way too. A change that costs more per call can be cheaper per completed task if fewer tasks fail.</p>
 
-          <h2>Why the price of a call misleads</h2>
-          <p>Most cost cuts change more than the price of a call. A smaller model, a lower reasoning setting or a shorter prompt can each make tasks fail more often, take more turns or trigger more retries. Price per call and price per token see none of that.</p>
-          <p>An illustration, not a measurement: a workload spends $100 on 1,000 tasks and 900 succeed, so a completed task costs $0.111. A change cuts spend per task by 10%, but success falls to 800. Now $90 buys 800 completed tasks, at $0.1125 each: slightly more than before, although every call got cheaper.</p>
-          <p>It works the other way too. A change that costs more per call can be cheaper per completed task if fewer tasks fail.</p>
+<h2>What it showed in the case study</h2>
+<p>In the <a href="../case-study.html">case study</a>, a support agent on Gemini 4 Hydrogen ran 20 tickets twice in each configuration, and a script graded every answer. The baseline cost $0.0218 per completed ticket. Three fixes that leave the model alone brought it to $0.0145, 33% less, and all 40 runs still resolved correctly.</p>
+<p>Nothing failed in either configuration, so cost per task and cost per completed task came out the same. That is the result you want. The metric is there for the change where the two drift apart.</p>
 
-          <h2>What it showed in the case study</h2>
-          <p>In the <a href="../case-study.html">case study</a>, a support agent on Gemini 4 Hydrogen ran 20 tickets twice in each configuration, and a script graded every answer. The baseline cost $0.0218 per completed ticket. Three fixes that leave the model alone brought it to $0.0145, 33% less, and all 40 runs still resolved correctly.</p>
-          <p>Nothing failed in either configuration, so cost per task and cost per completed task came out the same. That is the result you want. The metric is there for the change where the two drift apart.</p>
+<h2>What to log</h2>
+<ul>
+  <li>A task id on every call, so calls group into tasks. A trace id or a session id works.</li>
+  <li>The outcome of each task once it is known: a grader's verdict, a ticket closed without being reopened, a user's thumbs up.</li>
+  <li>The usage block the provider returns with each call: input, cached and output tokens.</li>
+</ul>
+<p>With those three, the open-source <code>cost-profiler</code> prints cost per completed task, and its <code>compare</code> command puts a 95% interval on the change between a baseline period and the period after a fix. Without outcomes it falls back to cost per request and says so.</p>
+<pre><code>cost-profiler compare --before baseline.jsonl --after fixed.jsonl</code></pre>
 
-          <h2>What to log</h2>
-          <ul>
-            <li>A task id on every call, so calls group into tasks. A trace id or a session id works.</li>
-            <li>The outcome of each task once it is known: a grader's verdict, a ticket closed without being reopened, a user's thumbs up.</li>
-            <li>The usage block the provider returns with each call: input, cached and output tokens.</li>
-          </ul>
-          <p>With those three, the open-source <code>cost-profiler</code> prints cost per completed task, and its <code>compare</code> command puts a 95% interval on the change between a baseline period and the period after a fix. Without outcomes it falls back to cost per request and says so.</p>
-          <pre><code>cost-profiler compare --before baseline.jsonl --after fixed.jsonl</code></pre>
-
-          <h2>Why the interval matters</h2>
-          <p>Two weeks of traffic differ on their own, and two averages can show a saving by chance. <code>compare</code> calls a change a saving only when the whole 95% interval is below zero, and it never calls it a saving if task success fell by more than the noise.</p>
-        </div>
-        <p class="next-read">Next: <a href="lower-reasoning-effort.html">Lower reasoning effort did not lower our cost</a></p>
-      </div>
-    </section>
+<h2>Why the interval matters</h2>
+<p>Two weeks of traffic differ on their own, and two averages can show a saving by chance. <code>compare</code> calls a change a saving only when the whole 95% interval is below zero, and it never calls it a saving if task success fell by more than the noise.</p>
+    <p class="next">Next: <a href="lower-reasoning-effort.html">Lower reasoning effort did not lower our cost</a></p>
+  </div>
+</article>
   </main>
-
-  <footer class="site-foot dark">
+  <footer class="site-foot">
     <div class="wrap">
       <p>© 2026 Lowburn</p>
       <nav aria-label="Footer">
-        <a href="../index.html">Home</a>
+        <a href="../profile.html">Profile a log</a>
         <a href="../case-study.html">Case study</a>
         <a href="../sample-report.html">Sample report</a>
-        <a href="index.html">Guides</a>
+        <a href="../sample-statement.html">Sample statement</a>
+        <a href="../guides/index.html">Guides</a>
         <a href="https://github.com/khangnguyenthe18/lowburn">Source on GitHub</a>
-        <a href="../index.html#contact">Contact</a>
       </nav>
     </div>
   </footer>

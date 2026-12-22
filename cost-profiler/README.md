@@ -5,16 +5,22 @@ label and day), cache hit rate, cost per completed task (overall and per route),
 customer's revenue, and savings opportunities ranked by estimated dollars. `compare` says
 whether a change saved money, with a 95% interval; `baseline` and `check` lock a reference
 period and then watch later periods against budgets and that baseline, exiting non-zero for
-cron or CI. It reads files only: no network calls, no API keys.
+cron or CI. It reads files and needs no API keys. Nothing leaves the machine, except the alerts
+that `check --notify` posts to the address you give it.
+
+To try it without installing anything, open
+[the profiler page](https://khangnguyenthe18.github.io/lowburn/profile.html): it runs this same
+package inside the browser tab, so the log is not uploaded.
 
 ## Install and run
 
 ```bash
 pip install -e ".[dev]"
 cost-profiler report usage.json requests.jsonl -o report.md
+cost-profiler report logs/ --html -o report.html   # a folder of logs as one self-contained page
 cost-profiler report usage.json --json            # machine-readable
-cost-profiler report requests.jsonl --html -o report.html   # one self-contained page with charts
-cost-profiler report requests.jsonl --reprice claude-opus-5-5=claude-sonnet-5-5   # what-if
+cost-profiler report requests.jsonl --folded -o spend.folded   # for speedscope or flamegraph.pl
+cost-profiler report requests.jsonl --reprice claude-opus-5-5=claude-sonnet-5-6   # what-if
 cost-profiler compare --before baseline.jsonl --after fixed.jsonl   # savings statement
 cost-profiler report requests.jsonl --revenue revenue.csv --csv-dir out/   # customer margin, CSV tables
 cost-profiler baseline november.jsonl -o baseline.json   # lock a reference period
@@ -29,25 +35,45 @@ revenue in `examples/sample_revenue.csv`.
 
 ## Inputs
 
-The format is detected per file; override with `--format`.
+Give files, folders (searched for `.jsonl`, `.ndjson`, `.json`, `.csv`, `.tsv` and `.log`) or
+patterns such as `logs/2026-12-*.jsonl.gz`. Files may be gzipped, and may be UTF-8 or the UTF-16
+that Windows PowerShell writes. The format is detected per file; override with `--format`.
 
 | Format | Where it comes from | Gives you |
 |---|---|---|
 | `anthropic-usage` | `GET /v1/organizations/analytics/usage` (beta `analytics-usage-cost-2026-08-24`). One page, or a JSON list of pages. | Spend by model, tier, speed, geo. Group by `workspace_id` or `api_key_id` to get routes. |
 | `openai-usage` | `GET /v1/organization/usage/completions`. One page or a list of pages. | Tokens by model and project, including 30-minute and 12-hour cache writes. |
-| `requests` | The app's own per-request log: `.jsonl`, a JSON array, or `.csv`. | Everything above, plus routes, customers, **cost per completed task**, and exact long-context pricing. |
+| `requests` | The app's own per-request log: JSON Lines, a JSON array or an object holding one, objects printed over several lines, or a table separated by commas, semicolons, tabs or bars. Also the results file of an OpenAI, Claude or Gemini batch. | Everything above, plus routes, customers, **cost per completed task**, and exact long-context pricing. |
 | `otel` | OpenTelemetry traces in OTLP JSON (one `{"resourceSpans": ...}` document, or the collector file exporter's JSON Lines), with the GenAI semantic conventions. | Inference spans only (`gen_ai.operation.name` chat, text_completion or generate_content); agent and tool spans are skipped so tokens are not counted twice. Trace id = task, `gen_ai.agent.name` or `service.name` = route, `enduser.id` or `user.id` = customer. |
 | `litellm` | LiteLLM proxy spend logs (`GET /spend/logs`, or rows exported one per line). | Tokens from `metadata.usage_object`, re-priced at list price; LiteLLM's own `spend` is kept as the reported cost. Response-cache hits are skipped. `end_user` = customer; route and task from `spend_logs_metadata.route` / `.task_id`, else the key alias and `session_id`. |
 | `openrouter` | OpenRouter generation stats: the `data` object of `GET /api/v1/generation?id=...`, saved one per line, as a JSON array, or as whole responses. | The provider's own token counts (`native_tokens_*`); cache writes are not in the stats and are priced as input. `external_user` = customer, `session_id` = task, cancelled = failed; OpenRouter's charge (`total_cost`, plus `upstream_inference_cost` with your own key) is the reported cost. |
 | `baseline` | A file written by `cost-profiler baseline`. | The locked period's token counts, re-priced with the current table. |
 | `langfuse` | Langfuse observations (`GET /api/public/v2/observations` with `fields=core,basic,model,usage,trace_context`, or the blob-storage export). | `GENERATION` observations; `usage_details` buckets are summed as Langfuse stores them (non-overlapping). Trace = task, trace name = route, `userId` = customer. |
 
-A request-log record needs `model` plus either the provider's raw `usage` object
-(Anthropic Messages, OpenAI Chat Completions or Responses, Gemini `usage_metadata` in
-snake_case or camelCase) or flat columns
-`uncached_input_tokens, cache_read_tokens, cache_write_short_tokens,
-cache_write_long_tokens, output_tokens` (and `reasoning_tokens`, the part of `output_tokens`
-spent thinking). Optional fields: `ts`, `provider`, `route`, `task_id`,
+A request-log record needs `model` and its token counts, in either of these forms:
+
+- **The usage object as it came back:** Anthropic Messages, OpenAI Chat Completions or Responses,
+  Gemini `usage_metadata` (snake_case or camelCase), the Vercel AI SDK (`inputTokens`, ...) or
+  LangChain (`usage_metadata` with `input_token_details`).
+- **Columns:** `uncached_input_tokens`, `cache_read_tokens`, `cache_write_short_tokens`,
+  `cache_write_long_tokens`, `output_tokens` and `reasoning_tokens` (the part of `output_tokens`
+  spent thinking), or the providers' own names for them, such as `prompt_tokens` or
+  `cached_tokens`. Flattened names such as `usage.prompt_tokens` and headings such as
+  `Input Tokens` work too.
+
+A plain `input_tokens` column is read the way the row's provider counts it: on Claude it leaves out
+cached tokens, everywhere else it includes them.
+
+The response may also be logged whole, in the row's `response` field with the request beside it in
+`request`; the row's own fields win over what is inside. Lines of a batch results file are priced at
+the batch rate.
+
+Nothing is dropped silently. The report's notes, and stderr, say how many rows were left out because
+they name no model and carry no tokens, how many calls counted as $0 because they carry no token
+counts, how many lines were not JSON, and whether the file ends in the middle of a line. A file with no
+model calls, or with no token counts at all, is an error that names the fields it found.
+
+Optional fields: `ts`, `provider`, `route`, `task_id`,
 `task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
 `tenant_id`), a request id (`request_id`, `response_id`, `responseId`, `generation_id` or `id`:
 the provider's `msg_`/`chatcmpl-`/`resp_` id or your own), `batch`, `speed`, `inference_geo`,
@@ -136,7 +162,8 @@ Gemini 4 cache writes at 1.25x input from 2027-01-12.
 A model with a caching minimum (`min_cache_tokens`, set for Gemini) gets a caching estimate over
 only the per-request records at or over it; when none are, the report says caching cannot apply. A model's `smaller` names the next cheaper tier in the same line, used only for the
 right-sizing what-if (Gemini 4 models have none yet). `newer` names a newer model in the same
-line (set for Claude: Haiku 4.5 to Haiku 5.5, Opus 4.x and 5 to Opus 5.5, and so on), and
+line when that one is priced differently or the older one is to be replaced (set for Claude: Haiku 4.5
+to Haiku 5.5, Opus 4.x and 5 to Opus 5.6, Sonnet 4.x and 5 to Sonnet 5.6, and so on), and
 `newer_token_factor` how many times the tokens the same text counts as there: 1.3 from Claude
 models before Opus 4.7, since Anthropic says the tokenizer of Claude 4.7 and later produces about
 30% more tokens for the same text. Both must name priced models. Model names from clouds and routers are unwrapped before
@@ -216,7 +243,7 @@ Opportunities are what-ifs and ceilings, not promises. Each row says its basis:
   priced on the newer model with every token count times `newer_token_factor`, so long-context
   thresholds are crossed where they would be. Listed only when that still costs less, with the
   rise in total tokens at which it stops saving (more reasoning, longer answers, more turns).
-  Opus 4.6 to Opus 5.5 is not listed: 20% cheaper per token, about 30% more tokens. Needs an eval.
+  Opus 4.6 to Opus 5.6 is not listed: 20% cheaper per token, about 30% more tokens. Needs an eval.
 - **Long loops:** per route with 10+ tasks, the tasks that made 3x the route's median calls
   (and at least 10); their spend above the median task. Needs an eval: a step cap can cut tasks
   that needed the steps.
@@ -240,6 +267,9 @@ first and last days are left out as usually partial, and when most of the days l
 traffic (a sampled or partial log) no trend is given. The daily chart shows every calendar day,
 empty ones as gaps.
 
+Tables by model, route or label list the 50 costliest rows and add up the rest in one more; an id
+inside a route's name can otherwise make a row per request. `--json` and `--csv-dir` keep every row.
+
 Free wins are listed before tradeoffs. Confirm every change from usage data afterwards.
 
 ## Savings statement (`compare`)
@@ -248,9 +278,13 @@ Free wins are listed before tradeoffs. Confirm every change from usage data afte
 the change in **cost per completed task** (or cost per request when either period has no task
 outcomes), with a 95% interval from the delta method on the ratio of spend to successes. The
 two periods are treated as independent samples, which is right for two stretches of live
-traffic and errs wide. The verdict is *saved* only when the whole interval is below zero, and
-never when task success fell by more than the noise (a two-proportion interval on the success
-rate); a smaller fall is reported as "lower, within noise". In `--json` the verdict is one of
+traffic. A task id found in both periods, as when an eval runs before and after a change, is
+compared with itself: what makes a task dear in both runs says nothing about the change, so that
+shared part is taken out and the interval gets narrower. In `--json`, `paired_tasks` counts them.
+
+The verdict is *saved* only when the whole interval is below zero, and
+never when task success fell by more than the noise (an interval on the difference of the success
+rates, paired in the same way); a smaller fall is reported as "lower, within noise". In `--json` the verdict is one of
 `saved`, `no measurable change`, `cost went up`, `not a saving` (cost fell but task success fell
 beyond the noise) and `unknown`. It also lists the
 change per route present in both periods and the model mix. Aggregated exports give a point
@@ -383,12 +417,20 @@ spreadsheet formula.
 ## HTML report
 
 `--html` writes one page with inline CSS and SVG: no scripts, no requests to other hosts, every
-name from the input escaped. Each chart (cost components, spend per day with unusual days
-marked and any rising or falling trend drawn, spend by model, route and customer) has a table with the same numbers, and each bar shows
-its exact value on hover. Customer margin (with `--revenue`) and request sizes are tables. It
-prints to PDF cleanly.
+name from the input escaped. It opens with the spend as a flame graph: all spend at the base, on it
+the routes, on each route its models, and at the tips what the tokens were. A frame is as wide as
+its cost and shows its exact cost and share on hover; the same numbers are in a table further down.
+Each savings opportunity comes with a small copy of the graph, in which the spend it is about is lit.
+Below are spend per day, with unusual days marked and any rising or falling trend drawn, and the
+tables. It prints to PDF cleanly.
 
-`compare --html` writes the savings statement as the same kind of page, to hand to a client: the
+`compare --html` writes the savings statement as the same kind of page, to hand to a client: what
+one completed task pays for now against what it cost before, with the saving hatched, the
 verdict with its 95% interval drawn on an axis through zero, the change in spend split per route
 into volume and cost per request (a bar each, left of zero for a fall), and the route and model
 tables.
+
+`report --folded` writes the same spend as folded stacks, one `route;model;token type` per line
+with its cost in millionths of a dollar, for flame graph tools such as
+[speedscope](https://www.speedscope.app) and
+[flamegraph.pl](https://github.com/brendangregg/FlameGraph).

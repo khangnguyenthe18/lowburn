@@ -21,7 +21,9 @@ from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
 from ..prompts import prompt_fields
-from .request_log import _guess_provider, _time, request_id_of, scalar_labels
+from .reading import json_rows, parse_time
+from .request_log import request_id_of, scalar_labels
+from .usage_shapes import provider_from_model
 
 GENERATION = "GENERATION"
 
@@ -91,8 +93,8 @@ def observation_record(obs: dict) -> UsageRecord | None:
     usage = _get(obs, "usageDetails", "usage_details") or {}
     if isinstance(usage, str):
         usage = json.loads(usage) if usage.strip() else {}
-    provider = _guess_provider({"model": model}, None)
-    when = _time({"ts": _get(obs, "startTime", "start_time")})
+    provider = provider_from_model(str(model))
+    when = parse_time(_get(obs, "startTime", "start_time"))
     route = _get(obs, "traceName", "trace_name") or obs.get("name")
     customer = _get(obs, "userId", "user_id")
     return UsageRecord(
@@ -112,24 +114,16 @@ def observation_record(obs: dict) -> UsageRecord | None:
     )
 
 
-def _documents(text: str) -> list[tuple[str, Any]]:
+def _documents(path: Path, text: str, notes: list[str]) -> list[tuple[str, Any]]:
     try:
         return [("document", json.loads(text))]
     except json.JSONDecodeError:
-        pass
-    rows = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        if line.strip():
-            try:
-                rows.append((f"line {number}", json.loads(line)))
-            except json.JSONDecodeError as exc:
-                raise InputError(f"line {number}: invalid JSON: {exc}") from exc
-    return [("lines", [row for _, row in rows])] if rows else []
+        return [("lines", [row for _, row in json_rows(path, text, notes)])]
 
 
-def load(path: Path, text: str) -> list[UsageRecord]:
+def load(path: Path, text: str, notes: list[str]) -> list[UsageRecord]:
     records = []
-    for where, doc in _documents(text):
+    for where, doc in _documents(path, text, notes):
         items = observations(doc)
         if items is None:
             raise InputError(f"{path} {where}: expected Langfuse observations")

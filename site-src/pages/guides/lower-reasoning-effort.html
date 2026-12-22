@@ -1,0 +1,46 @@
+title: Lower reasoning effort did not lower our cost | Lowburn
+description: Dropping Gemini's thinking level from high to medium on a support agent: accuracy held, and cost changed by somewhere between 7% less and 9% more.
+og_title: Lower reasoning effort did not lower our cost
+og_description: Dropping Gemini's thinking level from high to medium on a support agent: accuracy held, and cost changed by somewhere between 7% less and 9% more.
+type: article
+schema: Article
+headline: Lower reasoning effort did not lower our cost
+---
+<article aria-labelledby="g-title">
+  <div class="cover">
+    <div class="wrap">
+      <h1 id="g-title">Lower reasoning effort did not lower our cost</h1>
+      <p class="lede">Turning reasoning down is the first setting many teams reach for. On the agent in the case study it bought nothing, and ticket by ticket it swung both ways.</p>
+      <p class="base">Measured on Gemini 4 Hydrogen in December 2026, at list prices.</p>
+    </div>
+  </div>
+  <div class="wrap article prose">
+<h2>The test</h2>
+<p>The same support agent and the same 20 tickets as in the <a href="../case-study.html">case study</a>, each run twice, with the three free fixes already in place. The only change was the thinking level, from high (the default) to medium. A script graded every answer.</p>
+<p class="about-table" id="about-results">Averages per ticket over 40 runs per setting.</p>
+<div class="scroll">
+  <table aria-describedby="about-results">
+    <thead>
+      <tr><th scope="col">Thinking level</th><th scope="col">Correct</th><th scope="col">Cost per completed ticket</th><th scope="col">Thinking tokens</th></tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">High (default)</th><td>40/40</td><td>$0.0145</td><td>623</td></tr>
+      <tr><th scope="row">Medium</th><td>40/40</td><td>$0.0147</td><td>669</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h2>What happened</h2>
+<p>The cost changed by somewhere between 7% less and 9% more (a 95% interval, bootstrapped over the 20 tickets). Ticket by ticket, the change ranged from 37% cheaper to 51% more expensive. On average the model used slightly more thinking tokens at medium than at high.</p>
+<p>So the lower setting did not reliably cut thinking, and the swings between tickets were wide enough that a quick test on a handful of examples could have shown a saving, or a loss, by chance.</p>
+
+<h2>What to do instead</h2>
+<ul>
+  <li><strong>Test a reasoning setting like a model change:</strong> on an eval built from real tasks, not on a few prompts.</li>
+  <li><strong>Judge it by cost per completed task with an interval,</strong> not by the average of one run.</li>
+  <li><strong>If the interval straddles zero, keep the setting with less quality risk.</strong> Here that meant keeping the default.</li>
+  <li><strong>Look at where the spend went.</strong> Thinking was about a third (32%) of the fixed agent's spend, and the thinking level did not move it. The next thing worth testing there is a smaller model, with the same eval.</li>
+</ul>
+    <p class="next">Next: <a href="gemini-implicit-caching.html">Why Gemini's implicit caching saved nothing</a></p>
+  </div>
+</article>

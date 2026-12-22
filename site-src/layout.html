@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">{{csp}}
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}}</title>
+  <meta name="description" content="{{description}}">
+  <meta property="og:title" content="{{og_title}}">
+  <meta property="og:description" content="{{og_description}}">
+  <meta property="og:type" content="{{type}}">
+  <meta property="og:url" content="{{url}}">
+  <meta property="og:image" content="{{site}}og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Lowburn: cut your AI burn, not your quality. One solved support ticket, a third cheaper than before.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0a070a">
+  <link rel="icon" href="{{root}}favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;display=swap">
+  <link rel="stylesheet" href="{{root}}{{stylesheet}}">{{head}}
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="brand" href="{{root}}index.html" aria-label="Lowburn home">{{mark}}Lowburn</a>
+      <button class="menu-button" type="button" popovertarget="menu">Menu</button>
+      <nav id="menu" class="menu" popover aria-label="Main">
+        <a href="{{root}}profile.html"{{here_profile}}>Profile a log</a>
+        <a href="{{root}}case-study.html"{{here_case-study}}>Case study</a>
+        <a href="{{root}}index.html#services">Services</a>
+        <a href="{{root}}guides/index.html"{{here_guides}}>Guides</a>
+        <a href="{{root}}index.html#contact">Contact</a>
+      </nav>
+      <script>{{menu_script}}</script>
+    </div>
+  </header>
+  <main id="main">
+{{body}}
+  </main>
+  <footer class="site-foot">
+    <div class="wrap">
+      <p>© 2026 Lowburn</p>
+      <nav aria-label="Footer">
+        <a href="{{root}}profile.html">Profile a log</a>
+        <a href="{{root}}case-study.html">Case study</a>
+        <a href="{{root}}sample-report.html">Sample report</a>
+        <a href="{{root}}sample-statement.html">Sample statement</a>
+        <a href="{{root}}guides/index.html">Guides</a>
+        <a href="https://github.com/khangnguyenthe18/lowburn">Source on GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,14 +1,18 @@
 """Per-request logs written by the application itself: JSON Lines, a JSON array, or CSV.
 
-Each record needs `model` and either a raw provider `usage` object or the flat token
-columns of UsageRecord. Optional: `provider`, `ts`/`timestamp`, `route`, `task_id`,
-`task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
-`tenant_id`), a request id (`request_id`, `response_id`, `responseId`, `generation_id` or
-`id`: the provider's msg_/chatcmpl-/resp_ id or the app's own), `batch`, `speed`, `inference_geo`, how the response ended (`stop_reason`,
-`finish_reason`, `choices`, `status` + `incomplete_details`, or `candidates`; see finish.py),
-labels: a `labels`, `tags` or `metadata` object, or the top-level fields in LABEL_KEYS, and a
-reported cost (`usage.cost` from OpenRouter usage accounting, or `cost_usd`), compared with list
-price but never used for pricing. OpenRouter chat responses use the OpenAI Chat usage shape.
+Each record needs `model` and its token counts, as a raw `usage` object or as columns. Optional:
+`provider`, a time (`ts`, `timestamp`, `created_at` and the names in LIKELY_TIME_KEYS), `route`,
+`task_id`, `task_success`, `customer` (or `customer_id`, `user`, `user_id`, `end_user`, `tenant`,
+`tenant_id`), a request id (`request_id`, `custom_id`, `response_id`, `responseId`, `generation_id`
+or `id`: the provider's msg_/chatcmpl-/resp_ id or the app's own), `batch`, `speed`,
+`inference_geo`, how the response ended (`stop_reason`, `finish_reason`, `choices`, `status` +
+`incomplete_details`, or `candidates`; see finish.py), labels: a `labels`, `tags` or `metadata`
+object, or the top-level fields in LABEL_KEYS, and a reported cost (`usage.cost` from OpenRouter
+usage accounting, or `cost_usd`), compared with list price but never used for pricing. OpenRouter
+chat responses use the OpenAI Chat usage shape.
+
+The response may be logged as it came, inside the row's own `response` field, or as a line of an
+OpenAI, Claude or Gemini batch results file (priced at the batch rate): see unwrap().
 
 Raw usage shapes understood:
   Anthropic Messages:   input_tokens (uncached), cache_creation_input_tokens,
@@ -25,16 +29,20 @@ Raw usage shapes understood:
   Gemini usage_metadata: prompt_token_count (cached tokens included), cached_content_token_count,
                         candidates_token_count, thoughts_token_count (billed as output),
                         tool_use_prompt_token_count; snake_case (Python SDK) or camelCase (REST)
+  AI SDK (Vercel):      inputTokens (all input), inputTokenDetails.{cacheReadTokens,
+                        cacheWriteTokens}, outputTokens, outputTokenDetails.reasoningTokens, and
+                        the provider's own usage in `raw`; also promptTokens / completionTokens
+  LangChain usage_metadata: input_tokens (all input), input_token_details.{cache_read,
+                        cache_creation}, output_tokens, output_token_details.reasoning
+Token counts in columns of their own go by the same names (see flat_tokens).
 """
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import math
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -43,68 +51,216 @@ from pydantic import ValidationError
 from ..finish import from_response
 from ..models import InputError, UsageRecord
 from ..prompts import prompt_fields
-
-_FLAT_TOKEN_FIELDS = (
-    "uncached_input_tokens",
-    "cache_read_tokens",
-    "cache_write_short_tokens",
-    "cache_write_long_tokens",
-    "output_tokens",
-    "reasoning_tokens",
-    "requests",
-    "web_search_requests",
+from .reading import TABLE_SUFFIXES, Rows, columns, json_rows, likely_time, parse_time, suffix_of, table_rows
+from .usage_shapes import (
+    TOKEN_COLUMNS,
+    flat_tokens,
+    has_token_columns,
+    provider_from_model,
+    shape_provider,
+    to_int,
+    tokens_of,
 )
+
 _GOOGLE_ALIASES = {"google", "gemini", "google-ai", "googleai"}
+_MODEL_KEYS = ("model", "model_name", "modelVersion", "model_version", "modelId", "model_id")
+_USAGE_KEYS = ("usage", "usage_metadata", "usageMetadata", "token_usage")
+_TIME_KEYS = ("ts", "timestamp", "created_at")
+# Read when they hold a plausible time; the same names can mean a duration, a flag or a number of days.
+LIKELY_TIME_KEYS = ("createdAt", "created", "time", "@timestamp", "start_time", "startTime", "createTime",
+                    "create_time", "datetime", "date")
 _CUSTOMER_KEYS = ("customer", "customer_id", "user", "user_id", "end_user", "tenant", "tenant_id")
-_REQUEST_ID_KEYS = ("request_id", "response_id", "responseId", "generation_id", "id")
+_REQUEST_ID_KEYS = ("request_id", "custom_id", "response_id", "responseId", "generation_id", "id")
+_WRAPPERS = ("response", "result", "request", "response_metadata")
+_LIST_KEYS = ("data", "requests", "responses", "calls", "logs", "records", "rows", "items", "results", "events")
+_REQUEST_COUNT_KEYS = ("requests", "num_model_requests")
 MAX_ID_LENGTH = 200
 LABEL_KEYS = ("feature", "team", "env", "environment", "project", "app", "service", "workflow",
               "experiment", "variant", "version", "prompt_version", "region")
 MAX_LABELS = 50
 MAX_LABEL_LENGTH = 200
+MAX_FIELDS_NAMED = 12
+_COLUMNS = frozenset((*_MODEL_KEYS, *TOKEN_COLUMNS, *_TIME_KEYS, *LIKELY_TIME_KEYS, *_CUSTOMER_KEYS, *_REQUEST_ID_KEYS,
+                      *_REQUEST_COUNT_KEYS, *LABEL_KEYS, "provider", "route", "task_id", "task_success", "batch",
+                      "service_tier", "speed", "inference_geo", "stop_reason", "finish_reason", "cost_usd"))
 _TRUE = {"true", "1", "yes", "y", "success", "ok", "pass"}
 _FALSE = {"false", "0", "no", "n", "fail", "failed", "error"}
 
 
-def load(path: Path, text: str) -> list[UsageRecord]:
-    if path.suffix.lower() == ".csv":
-        rows = _csv_rows(text)
+# Rows --------------------------------------------------------------------------------------
+
+def nest(row: dict) -> dict:
+    """Columns named usage.prompt_tokens, as pandas and log search tools flatten JSON, back into objects."""
+    if not any("." in name for name in row):
+        return row
+    nested: dict = {}
+    for name, value in row.items():
+        *parents, leaf = name.split(".")
+        target = nested
+        for parent in parents:
+            child = target.setdefault(parent, {})
+            if not isinstance(child, dict):
+                break
+            target = child
+        else:
+            if value not in (None, ""):
+                target[leaf] = value
+    return nested
+
+
+def _column(name: str) -> str:
+    """A spreadsheet heading as the field it names: "Input Tokens" is input_tokens."""
+    plain = name.lower().replace(" ", "_")
+    return plain if name not in _COLUMNS and plain in _COLUMNS else name
+
+
+def _body(message: Any) -> dict:
+    """A logged request or response, without the HTTP layer around it if there is one."""
+    if not isinstance(message, dict):
+        return {}
+    return message["body"] if isinstance(message.get("body"), dict) else message
+
+
+def unwrap(row: dict) -> tuple[dict, bool]:
+    """The model's response out of what is wrapped around it, and whether it came from a batch.
+
+    OpenAI batch output    {"custom_id", "response": {"status_code", "body": {...}}, "error"}
+    Claude batch results   {"custom_id", "result": {"type": "succeeded", "message": {...}}}
+    Gemini batch output    {"key", "response": {...}}
+    An app's own log       {"ts", "route", "request": {...}, "response": {...}}
+    A LangChain message    {"usage_metadata", "response_metadata": {"model_name", ...}}
+
+    The row's own fields win over the response's, and those over the request's, so the app's route,
+    time and ids are kept and the prompt is found where it was logged."""
+    if not any(name in row for name in _WRAPPERS):
+        return row, False
+    result = row.get("result") if "custom_id" in row else None
+    if isinstance(result, dict):
+        inner, batch = _body(result.get("message")), True
     else:
-        rows = _json_rows(text)
-    records = []
+        inner = _body(row.get("response"))
+        batch = bool(inner) and ("custom_id" in row or ("key" in row and "usageMetadata" in inner))
+    outer = {name: value for name, value in row.items() if name not in _WRAPPERS and value is not None}
+    return {**_body(row.get("request")), **_body(row.get("response_metadata")), **inner, **outer}, batch
+
+
+def _present(row: dict, keys: tuple[str, ...]) -> Any:
+    for key in keys:                    # a plain loop: this runs several times per row
+        value = row.get(key)
+        if value is not None and value != "" and value != {}:
+            return value
+    return None
+
+
+def _usage(row: dict) -> dict | None:
+    usage = _present(row, _USAGE_KEYS)
+    if isinstance(usage, str):
+        usage = json.loads(usage) if usage.strip() else None
+    return usage if isinstance(usage, dict) else None
+
+
+def _is_call(row: dict) -> bool:
+    """Whether a row records a model call at all: it names a model or carries token counts."""
+    return _present(row, _MODEL_KEYS) is not None or _present(row, _USAGE_KEYS) is not None or has_token_columns(row)
+
+
+def holds_calls(doc: Any) -> bool:
+    """Whether a parsed JSON document is one response, or an object with a list of them inside."""
+    return isinstance(doc, dict) and (_is_call(unwrap(doc)[0]) or _inner_list(doc) is not None)
+
+
+def _inner_list(doc: dict) -> list | None:
+    for key in _LIST_KEYS:
+        items = doc.get(key)
+        if isinstance(items, list) and items and isinstance(items[0], dict) and _is_call(unwrap(items[0])[0]):
+            return items
+    return None
+
+
+def is_table(path: Path, text: str) -> bool:
+    """A CSV file, by its suffix or by a first line that names a model column."""
+    if suffix_of(path) in TABLE_SUFFIXES:
+        return True
+    return not text.lstrip().startswith(("{", "[")) and _names_model(columns(text))
+
+
+def _names_model(names: list[str]) -> bool:
+    return any(_column(name).split(".")[-1] in _MODEL_KEYS for name in names)
+
+
+def _table(path: Path, text: str) -> Rows:
+    names, rows = table_rows(path, text)
+    if not _names_model(names):
+        raise InputError(f"{path}: CSV needs a header row with at least a 'model' column; found {_fields(names)}")
+    renamed = {name: _column(name) for name in names}
+    return [(where, nest({renamed[name]: value for name, value in row.items()})) for where, row in rows]
+
+
+def _rows(path: Path, text: str, notes: list[str]) -> Rows:
+    if is_table(path, text):
+        return _table(path, text)
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError:
+        doc = None
+    if isinstance(doc, dict):
+        if not _is_call(unwrap(doc)[0]) and (items := _inner_list(doc)) is not None:
+            return [(f"item {index}", item) for index, item in enumerate(items, start=1)]
+        return [("line 1", doc)]
+    return json_rows(path, text, notes)
+
+
+def _fields(names: Any) -> str:
+    named = [str(name) for name in names if str(name)]
+    more = len(named) - MAX_FIELDS_NAMED
+    return ", ".join(named[:MAX_FIELDS_NAMED]) + (f" and {more} more" if more > 0 else "") if named else "nothing"
+
+
+def load(path: Path, text: str, notes: list[str]) -> list[UsageRecord]:
+    records: list[UsageRecord] = []
+    other: list[str] = []         # rows that are not model calls: app logs mix them in
+    uncounted: list[str] = []     # calls with no token counts: failed, or logged without usage
+    batch_lines = 0
+    rows = _rows(path, text, notes)
     for where, row in rows:
+        if not isinstance(row, dict):
+            raise InputError(f"{path} {where}: each record must be a JSON object")
+        inner, batch = unwrap(row)
+        if not _is_call(inner):
+            other.append(where)
+            continue
         try:
-            records.append(parse_row(row))
+            record = _record(inner, batch)
         except (KeyError, TypeError, ValueError, ValidationError) as exc:
             raise InputError(f"{path} {where}: {exc}") from exc
+        records.append(record)
+        batch_lines += batch
+        if not (record.total_input_tokens or record.output_tokens) and not _usage(inner) and not has_token_columns(inner):
+            uncounted.append(where)
+    if rows and not records:
+        raise InputError(f"{path}: no model calls found. A row needs a model and its token counts; "
+                         f"{rows[0][0]} has {_fields(rows[0][1])}")
+    if records and len(uncounted) == len(records):
+        raise InputError(f"{path}: no row has token counts, so nothing can be priced. Log the response's usage "
+                         f"object, or columns like input_tokens and output_tokens; {rows[0][0]} has {_fields(rows[0][1])}")
+    notes.extend(_reading_notes(path.name, len(rows), other, uncounted, batch_lines))
     return records
 
 
-def _csv_rows(text: str) -> list[tuple[str, dict]]:
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames or "model" not in reader.fieldnames:
-        raise InputError("CSV needs a header row with at least a 'model' column")
-    return [(f"line {index + 2}", row) for index, row in enumerate(reader)]
+def _reading_notes(name: str, rows: int, other: list[str], uncounted: list[str], batch_lines: int) -> list[str]:
+    notes = []
+    if other:
+        notes.append(f"{name}: left out {len(other):,} of {rows:,} rows, with no model and no tokens "
+                     f"(first: {other[0]}).")
+    if uncounted:
+        notes.append(f"{name}: counted {len(uncounted):,} of {rows:,} rows as $0, with no token counts to price "
+                     f"(first: {uncounted[0]}).")
+    if batch_lines:
+        notes.append(f"{name}: priced {batch_lines:,} of {rows:,} rows at the batch rate, as batch results.")
+    return notes
 
 
-def _json_rows(text: str) -> list[tuple[str, dict]]:
-    stripped = text.lstrip()
-    if stripped.startswith("["):
-        try:
-            items = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise InputError(f"invalid JSON array: {exc}") from exc
-        return [(f"item {index + 1}", item) for index, item in enumerate(items)]
-    rows = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            rows.append((f"line {number}", json.loads(line)))
-        except json.JSONDecodeError as exc:
-            raise InputError(f"line {number}: invalid JSON: {exc}") from exc
-    return rows
-
+# Fields ------------------------------------------------------------------------------------
 
 def parse_bool(value: Any) -> bool | None:
     if value is None or isinstance(value, bool):
@@ -119,19 +275,11 @@ def parse_bool(value: Any) -> bool | None:
     raise ValueError(f"cannot read {value!r} as true/false")
 
 
-def _int(value: Any) -> int:
-    if value is None or value == "":
-        return 0
-    return int(float(value))
-
-
 def _time(row: dict) -> datetime | None:
-    raw = row.get("ts") or row.get("timestamp") or row.get("created_at")
-    if raw in (None, ""):
-        return None
-    if isinstance(raw, (int, float)):
-        return datetime.fromtimestamp(raw, tz=UTC)
-    return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    raw = next((row[key] for key in _TIME_KEYS if row.get(key)), None)
+    if raw is not None:
+        return parse_time(raw)
+    return next((when for key in LIKELY_TIME_KEYS if (when := likely_time(row.get(key)))), None)
 
 
 def _text(value: Any) -> str | None:
@@ -180,126 +328,11 @@ def request_id_of(row: dict, keys: tuple[str, ...] = _REQUEST_ID_KEYS) -> str | 
     return None
 
 
-def _is_gemini_usage(usage: dict) -> bool:
-    return "prompt_token_count" in usage or "promptTokenCount" in usage
-
-
-_OPENAI_MODEL = re.compile(r"^(?:gpt-|chatgpt-|codex-|o\d+(?:-|$))")
-
-
-def usage_shape(usage: dict) -> str | None:
-    """Which provider's field names the usage object uses, whatever the row says the provider
-    was: a gateway can put one provider's model behind another's response format."""
-    if _is_gemini_usage(usage):
-        return "google"
-    if "prompt_tokens" in usage or "completion_tokens" in usage or "input_tokens_details" in usage:
-        return "openai"
-    if "reasoning_tokens" in (usage.get("output_tokens_details") or {}):
-        return "openai"       # Responses API; Anthropic names the breakdown thinking_tokens
-    if any(key in usage for key in ("cache_creation_input_tokens", "cache_read_input_tokens", "cache_creation")):
-        return "anthropic"
-    return None
-
-
-def provider_from_model(model: str) -> str:
-    """The provider a bare model name belongs to, or 'unknown'."""
-    name = model.strip().lower().removeprefix("models/")
-    if name.startswith("claude"):
-        return "anthropic"
-    if name.startswith("gemini"):
-        return "google"
-    if _OPENAI_MODEL.match(name):
-        return "openai"
-    return "unknown"
-
-
-def _guess_provider(row: dict, usage: dict | None) -> str:
+def _provider(row: dict, model: str, usage: dict) -> str:
     if row.get("provider"):
         provider = str(row["provider"]).lower()
         return "google" if provider in _GOOGLE_ALIASES else provider
-    if usage and (shape := usage_shape(usage)):
-        return shape
-    return provider_from_model(str(row.get("model", "")))
-
-
-def anthropic_tokens(usage: dict) -> dict[str, int]:
-    creation = usage.get("cache_creation") or {}
-    if creation:
-        short = _int(creation.get("ephemeral_5m_input_tokens"))
-        long_ = _int(creation.get("ephemeral_1h_input_tokens"))
-    else:
-        short, long_ = _int(usage.get("cache_creation_input_tokens")), 0
-    server_tools = usage.get("server_tool_use") or {}
-    output = _int(usage.get("output_tokens"))
-    return {
-        "uncached_input_tokens": _int(usage.get("input_tokens")),
-        "cache_read_tokens": _int(usage.get("cache_read_input_tokens")),
-        "cache_write_short_tokens": short,
-        "cache_write_long_tokens": long_,
-        "output_tokens": output,
-        "reasoning_tokens": min(output, _int((usage.get("output_tokens_details") or {}).get("thinking_tokens"))),
-        "web_search_requests": _int(server_tools.get("web_search_requests")),
-    }
-
-
-def _openai_writes(details: dict) -> tuple[int, int]:
-    """Cache writes as (30-minute, 12-hour) tokens. Writes without a retention breakdown are
-    counted as 30-minute writes, the cheaper rate."""
-    written = _int(details.get("cache_write_tokens"))
-    retention = details.get("cache_write_tokens_details") or {}
-    long_ = min(written, _int(retention.get("ttl_12h_tokens")))
-    return written - long_, long_
-
-
-def openai_tokens(usage: dict) -> dict[str, int]:
-    if "prompt_tokens" in usage:  # Chat Completions
-        total_in = _int(usage.get("prompt_tokens"))
-        in_details = usage.get("prompt_tokens_details") or {}
-        output = _int(usage.get("completion_tokens"))
-        out_details = usage.get("completion_tokens_details") or {}
-    else:  # Responses API
-        total_in = _int(usage.get("input_tokens"))
-        in_details = usage.get("input_tokens_details") or {}
-        output = _int(usage.get("output_tokens"))
-        out_details = usage.get("output_tokens_details") or {}
-    cached = _int(in_details.get("cached_tokens"))
-    short, long_ = _openai_writes(in_details)
-    return {
-        "uncached_input_tokens": max(0, total_in - cached - short - long_),
-        "cache_read_tokens": cached,
-        "cache_write_short_tokens": short,
-        "cache_write_long_tokens": long_,
-        "output_tokens": output,
-        "reasoning_tokens": min(output, _int(out_details.get("reasoning_tokens"))),
-    }
-
-
-def gemini_tokens(usage: dict) -> dict[str, int]:
-    """Gemini counts cached tokens inside prompt_token_count and bills thinking as output.
-    Implicit caching reports no cache writes, so none are recorded."""
-    def field(snake: str, camel: str) -> int:
-        return _int(usage.get(snake, usage.get(camel)))
-
-    prompt = field("prompt_token_count", "promptTokenCount")
-    tool_prompt = field("tool_use_prompt_token_count", "toolUsePromptTokenCount")
-    cached = field("cached_content_token_count", "cachedContentTokenCount")
-    thoughts = field("thoughts_token_count", "thoughtsTokenCount")
-    return {
-        "uncached_input_tokens": max(0, prompt + tool_prompt - cached),
-        "cache_read_tokens": cached,
-        "output_tokens": field("candidates_token_count", "candidatesTokenCount") + thoughts,
-        "reasoning_tokens": thoughts,
-    }
-
-
-def _usage_tokens(provider: str, usage: dict) -> dict[str, int]:
-    """Token counts read by the usage object's own field names, falling back to the provider."""
-    shape = usage_shape(usage) or provider
-    if shape == "google":
-        return gemini_tokens(usage)
-    if shape == "openai":
-        return openai_tokens(usage)
-    return anthropic_tokens(usage)
+    return shape_provider(usage) or provider_from_model(model)
 
 
 def _prompt(row: dict) -> dict:
@@ -321,10 +354,10 @@ def money(value: Any) -> float | None:
     return amount if math.isfinite(amount) and amount >= 0 else None
 
 
-def reported_cost(row: dict, usage: dict | None) -> float | None:
+def reported_cost(row: dict, usage: dict) -> float | None:
     """Cost the log reports: usage.cost (OpenRouter usage accounting, plus
     cost_details.upstream_inference_cost when the caller's own key was used), else cost_usd."""
-    if usage and money(usage.get("cost")) is not None:
+    if money(usage.get("cost")) is not None:
         cost = money(usage["cost"])
         if usage.get("is_byok") is True:
             upstream = money((usage.get("cost_details") or {}).get("upstream_inference_cost"))
@@ -334,37 +367,42 @@ def reported_cost(row: dict, usage: dict | None) -> float | None:
 
 
 def parse_row(row: dict) -> UsageRecord:
+    """One logged request, with the response unwrapped first."""
     if not isinstance(row, dict):
         raise TypeError("each record must be a JSON object")
-    if not row.get("model"):
-        raise KeyError("missing 'model'")
-    usage = row.get("usage")
-    if isinstance(usage, str):
-        usage = json.loads(usage) if usage.strip() else None
-    provider = _guess_provider(row, usage)
-    model = str(row["model"])
+    return _record(*unwrap(row))
+
+
+def _tier(row: dict, usage: dict) -> str:
+    """The processing tier that served the request: batch, priority, flex ... Standard is ''."""
+    tier = str(usage.get("service_tier") or row.get("service_tier") or "").lower()
+    return "" if tier in ("standard", "standard_only", "default", "auto") else tier
+
+
+def _record(row: dict, batch: bool = False) -> UsageRecord:
+    model = _present(row, _MODEL_KEYS)
+    if model is None:
+        raise ValueError("missing 'model'")
+    model, usage = str(model), _usage(row) or {}
+    provider = _provider(row, model, usage)
     if provider == "google":
         model = model.removeprefix("models/")  # REST resource names: models/gemini-...
-
-    if usage:
-        tokens = _usage_tokens(provider, usage)
-        speed = row.get("speed") or usage.get("speed")
-        geo = row.get("inference_geo") or usage.get("inference_geo")
-    else:
-        tokens = {name: _int(row.get(name)) for name in _FLAT_TOKEN_FIELDS if name in row}
-        speed, geo = row.get("speed"), row.get("inference_geo")
-
-    requests = _int(row.get("requests")) if row.get("requests") not in (None, "") else 1
-    tokens.pop("requests", None)
+    tokens = tokens_of(provider, usage) if usage else flat_tokens(row, provider)
+    tier = _tier(row, usage)
+    count = _present(row, _REQUEST_COUNT_KEYS)
+    requests = 1 if count is None else to_int(count)
+    when = _time(row)
     return UsageRecord(
         provider=provider,
         model=model,
-        start=_time(row),
-        end=_time(row),
+        start=when,
+        end=when,
         requests=requests,
-        batch=bool(parse_bool(row.get("batch"))),
-        fast=speed == "fast",
-        us_only=geo == "us",
+        batch=batch or tier == "batch" or bool(parse_bool(row.get("batch"))),
+        fast=(row.get("speed") or usage.get("speed")) == "fast",
+        us_only=(row.get("inference_geo") or usage.get("inference_geo")) == "us",
+        priority_tier=provider == "anthropic" and tier == "priority",
+        tier=tier if provider == "openai" and tier not in ("", "batch") else None,
         per_request=requests == 1,
         route=_text(row.get("route")),
         task_id=_text(row.get("task_id")),

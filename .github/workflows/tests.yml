@@ -1,5 +1,6 @@
-# Runs the test suites of cost-profiler and agent-cost-demo. No API keys: the demo's tests use
-# fake clients, and cost-profiler makes no network calls apart from the notify tests' local server.
+# Runs the test suites of cost-profiler and agent-cost-demo, and checks that the website in site/ is what
+# its source builds. No API keys: the demo's tests use fake clients, and cost-profiler makes no network
+# calls apart from the notify tests' local server.
 name: Tests
 
 on:
@@ -8,11 +9,15 @@ on:
     paths:
       - "cost-profiler/**"
       - "agent-cost-demo/**"
+      - "site/**"
+      - "site-src/**"
       - ".github/workflows/tests.yml"
   pull_request:
     paths:
       - "cost-profiler/**"
       - "agent-cost-demo/**"
+      - "site/**"
+      - "site-src/**"
       - ".github/workflows/tests.yml"
   workflow_dispatch:
 
@@ -49,3 +54,5 @@ jobs:
       - name: Test agent-cost-demo
         working-directory: agent-cost-demo
         run: python -m pytest -q
+      - name: Check the website
+        run: python -m pytest -q site-src

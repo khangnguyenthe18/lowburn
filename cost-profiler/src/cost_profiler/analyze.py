@@ -47,6 +47,17 @@ class Stats:
         if record.batch:
             self.batch_cost += priced.cost.total
 
+    def include(self, other: Stats) -> None:
+        """Add another slice's totals to this one."""
+        self.requests += other.requests
+        self.uncached_input_tokens += other.uncached_input_tokens
+        self.cache_read_tokens += other.cache_read_tokens
+        self.cache_write_tokens += other.cache_write_tokens
+        self.output_tokens += other.output_tokens
+        self.reasoning_tokens += other.reasoning_tokens
+        self.batch_cost += other.batch_cost
+        self.cost.add(other.cost)
+
     @property
     def input_tokens(self) -> int:
         return self.uncached_input_tokens + self.cache_read_tokens + self.cache_write_tokens
@@ -439,6 +450,43 @@ def _gateway_note(gateway: str, models: list[str]) -> str:
             "(regional endpoints, fees, commitments or discounts).")
 
 
+def _undated_note(records: list[UsageRecord]) -> str | None:
+    undated = sum(1 for record in records if record.start is None)
+    if not undated:
+        return None
+    if undated == len(records):
+        return ("No row has a time, so there is no period, no spend per day and no monthly figure. "
+                "Log one with each request, in a field like ts.")
+    return (f"No time on {undated:,} of {len(records):,} rows: they count in the totals, "
+            "not in the period or in spend per day.")
+
+
+def _repeated_note(priced: list[PricedRecord]) -> str | None:
+    """Rows that say the same thing twice: the same request id, model, time and token counts."""
+    seen: set[tuple] = set()
+    repeats, cost = 0, 0.0
+    for item in priced:
+        r = item.record
+        if r.request_id is None:
+            continue
+        key = (r.request_id, r.model, r.start, r.uncached_input_tokens, r.cache_read_tokens, r.cache_write_tokens,
+               r.output_tokens)
+        if key in seen:
+            repeats += 1
+            cost += item.cost.total
+        seen.add(key)
+    if not repeats:
+        return None
+    return (f"Exact repeats of another row (same request id, model, time and token counts): {repeats:,}, worth "
+            f"${cost:,.2f}. If the same export was included twice, the totals are too high by that much.")
+
+
+def _tier_notes(records: list[UsageRecord]) -> list[str]:
+    tiers = Counter(record.tier for record in records if record.tier)
+    return [f"Requests on OpenAI's {tier} tier ({count:,}) are priced at Standard rates, so what OpenAI billed "
+            "for them differs." for tier, count in tiers.items()]
+
+
 def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
     total = Stats()
     by_model: dict[str, Stats] = defaultdict(Stats)
@@ -476,6 +524,8 @@ def build_profile(records: list[UsageRecord], table: PriceTable) -> Profile:
                       f"{tier.threshold_input_tokens:,} tokens need per-request logs to price.")
 
     notes.update(_gateway_note(gateway, models) for gateway, models in gateways.items())
+    notes.update(_tier_notes(records))
+    notes.update(note for note in (_undated_note(records), _repeated_note(priced_records)) if note)
     kinds = {record.per_request for record in records}
     if kinds == {True, False}:
         notes.add("Inputs mix aggregated exports and per-request logs. If they cover the same "

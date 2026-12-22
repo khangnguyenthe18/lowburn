@@ -1,4 +1,6 @@
 import json
+import random
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -8,10 +10,12 @@ from cost_profiler.analyze import build_profile, unusual_days
 from cost_profiler.cli import main
 from cost_profiler.findings import (
     FREE,
+    RETRY_WINDOW_SECONDS,
     TRADEOFF,
     Assumptions,
     _long_loops,
     _repeat_calls,
+    _resent,
     find_opportunities,
 )
 from cost_profiler.models import InputError
@@ -150,3 +154,48 @@ def test_cli_reprice_flag(examples, capsys):
                  "--reprice", "claude-opus-5-5=claude-sonnet-5-5"]) == 0
     assert "The same tokens on claude-sonnet-5-5" in capsys.readouterr().out
     assert main(["report", str(examples / "requests.jsonl"), "--reprice", "nonsense"]) == 2
+
+
+# Repeated prompts are looked up, not compared pairwise -----------------------------------------
+
+def _resent_by_comparing_all(calls):
+    """What _resent must find, written the slow and obvious way."""
+    def same_prompt(a, b):
+        if a.model != b.model:
+            return False
+        if a.prompt_blocks and b.prompt_blocks:
+            return (a.prompt_bytes, a.prompt_blocks) == (b.prompt_bytes, b.prompt_blocks)
+        return bool(b.total_input_tokens) and a.total_input_tokens == b.total_input_tokens
+
+    def close(a, b):
+        return a.start is None or b.start is None or abs((b.start - a.start).total_seconds()) <= RETRY_WINDOW_SECONDS
+
+    calls = sorted(calls, key=lambda p: (p.record.start is None, p.record.start.timestamp() if p.record.start else 0.0))
+    return [item for i, item in enumerate(calls)
+            if any(same_prompt(e.record, item.record) and close(e.record, item.record) for e in calls[:i])]
+
+
+def test_resent_prompts_are_the_ones_a_full_comparison_finds(table, make_record):
+    rng = random.Random(7)
+    found = 0
+    for _ in range(300):
+        records = [make_record(
+            model=rng.choice(["claude-opus-5-5", "claude-sonnet-5-5"]), task_id="t",
+            start=None if rng.random() < 0.15 else T0 + timedelta(seconds=rng.randint(0, 400)),
+            uncached_input_tokens=(tokens := rng.choice([0, 100, 200])), prompt_bytes=tokens * 4 or None,
+            prompt_blocks=rng.choice([(), ("a", "b"), ("a", "c")]),
+        ) for _ in range(rng.randint(2, 14))]
+        priced = build_profile(records, table).priced
+        resent = _resent(priced)
+        assert [id(item) for item in resent] == [id(item) for item in _resent_by_comparing_all(priced)]
+        found += len(resent)
+    assert found > 100      # the cases above do contain repeats
+
+
+def test_one_long_task_does_not_slow_the_report_down(table, make_record):
+    """Comparing every pair of these calls takes minutes."""
+    records = [make_record(task_id="session", start=T0 + timedelta(seconds=i), uncached_input_tokens=1000 + i) for i in range(30_000)]
+    profile = build_profile(records, table)
+    started = time.perf_counter()
+    assert _repeat_calls(profile) is None
+    assert time.perf_counter() - started < 10

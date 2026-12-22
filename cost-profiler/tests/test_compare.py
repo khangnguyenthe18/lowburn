@@ -9,10 +9,12 @@ from cost_profiler.cli import main
 from cost_profiler.compare import (
     COST_UP,
     NO_CHANGE,
+    NOT_A_SAVING,
     PER_REQUEST,
     PER_TASK,
     QUALITY_DROPPED,
     QUALITY_HELD,
+    QUALITY_UNCLEAR,
     SAVED,
     _ratio,
     compare,
@@ -67,6 +69,47 @@ def test_same_distribution_is_no_measurable_change(table, make_record):
     result = compare(before, after)
     assert result.low < 0 < result.high
     assert result.verdict == NO_CHANGE
+
+
+def test_tasks_in_both_periods_are_compared_with_themselves(table, make_record):
+    """An eval run before and after a change: tasks differ widely in size, and each is 10% cheaper."""
+    sizes = [0.2 * 1.18 ** i for i in range(20)]
+    before = build_profile(_tasks(make_record, 40, sizes), table)
+    after = build_profile(_tasks(make_record, 40, [0.9 * s * (1.01 if i % 2 else 0.99) for i, s in enumerate(sizes)]), table)
+    result = compare(before, after)
+    assert result.verdict == SAVED and result.paired_tasks == 40
+    assert result.change == pytest.approx(-0.1, abs=0.01) and result.high - result.low < 0.02
+    assert any("40 task ids are in both periods" in note for note in result.notes)
+    assert json.loads(render_compare_json(result))["paired_tasks"] == 40
+    # The same numbers under other ids are two unrelated periods: the spread between tasks hides the change.
+    other = compare(before, build_profile(_tasks(make_record, 40, [0.9 * s for s in sizes], prefix="a"), table))
+    assert other.verdict == NO_CHANGE and other.paired_tasks == 0 and not any("both periods, so" in n for n in other.notes)
+
+
+def test_paired_interval_matches_the_differences_of_each_task(table, make_record):
+    b, a = [1.0, 2.0, 4.0, 3.0], [0.8, 1.9, 3.0, 2.9]
+    result = compare(build_profile(_tasks(make_record, 4, b), table), build_profile(_tasks(make_record, 4, a), table))
+    # Every task succeeds, so log(A/B) moves by (a - mean a) / mean a - (b - mean b) / mean b for each of them.
+    pulls = [(y - 2.15) / 2.15 - (x - 2.5) / 2.5 for x, y in zip(b, a)]
+    se = math.sqrt(sum(p * p for p in pulls) / (4 * 3))
+    assert result.low == pytest.approx(2.15 / 2.5 * math.exp(-1.96 * se) - 1, abs=1e-4)
+    assert result.high == pytest.approx(2.15 / 2.5 * math.exp(1.96 * se) - 1, abs=1e-4)
+
+
+def test_ids_that_match_by_accident_leave_the_interval_as_it_was(table, make_record):
+    costs, shuffled = [0.5, 1.0, 1.5, 2.0], [1.0, 2.0, 0.5, 1.5]      # uncorrelated, task by task
+    before = build_profile(_tasks(make_record, 40, costs), table)
+    same_ids, other_ids = (compare(before, build_profile(_tasks(make_record, 40, shuffled, prefix=p), table)) for p in ("t", "a"))
+    assert same_ids.low == pytest.approx(other_ids.low, abs=0.01) and same_ids.verdict == other_ids.verdict == NO_CHANGE
+
+
+def test_a_drop_in_success_is_judged_on_the_same_tasks(table, make_record):
+    """8 of 40 tasks fail before, and the same 8 and 4 more after: too few to tell with other tasks, plain with these."""
+    before = build_profile(_tasks(make_record, 40, [1.0], failures=8), table)
+    after = build_profile(_tasks(make_record, 40, [0.5], failures=12), table)
+    unrelated = build_profile(_tasks(make_record, 40, [0.5], failures=12, prefix="a"), table)
+    assert compare(before, after).quality.status == QUALITY_DROPPED and compare(before, after).verdict == NOT_A_SAVING
+    assert compare(before, unrelated).quality.status == QUALITY_UNCLEAR
 
 
 def test_higher_cost_is_reported_as_cost_up(table, make_record):

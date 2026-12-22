@@ -25,7 +25,9 @@ from pydantic import ValidationError
 
 from ..models import InputError, UsageRecord
 from ..prompts import prompt_fields
-from .request_log import _json_rows, _time, parse_bool, provider_from_model, request_id_of, scalar_labels
+from .reading import json_rows, parse_time
+from .request_log import parse_bool, request_id_of, scalar_labels
+from .usage_shapes import provider_from_model, to_int
 
 _PROVIDERS = {"gemini": "google", "vertex_ai": "google", "vertex_ai_beta": "google",
               "anthropic": "anthropic", "openai": "openai", "azure": "azure"}
@@ -45,10 +47,6 @@ def _dict(value: Any) -> dict:
     if isinstance(value, str):
         value = json.loads(value) if value.strip() else {}
     return value if isinstance(value, dict) else {}
-
-
-def _int(value: Any) -> int:
-    return int(float(value)) if value not in (None, "") else 0
 
 
 def _provider(row: dict) -> str:
@@ -80,13 +78,13 @@ def row_record(row: dict) -> UsageRecord | None:
         return None
     metadata = _dict(row.get("metadata"))
     usage = _dict(metadata.get("usage_object")) or row
-    prompt = _int(usage.get("prompt_tokens"))
+    prompt = to_int(usage.get("prompt_tokens"))
     details = _dict(usage.get("prompt_tokens_details"))
-    cache_read = _int(details.get("cached_tokens")) or _int(usage.get("cache_read_input_tokens"))
-    cache_write = (_int(usage.get("cache_creation_input_tokens"))
-                   or _int(details.get("cache_creation_tokens")))
-    output = _int(usage.get("completion_tokens"))
-    reasoning = _int(_dict(usage.get("completion_tokens_details")).get("reasoning_tokens"))
+    cache_read = to_int(details.get("cached_tokens")) or to_int(usage.get("cache_read_input_tokens"))
+    cache_write = (to_int(usage.get("cache_creation_input_tokens"))
+                   or to_int(details.get("cache_creation_tokens")))
+    output = to_int(usage.get("completion_tokens"))
+    reasoning = to_int(_dict(usage.get("completion_tokens_details")).get("reasoning_tokens"))
     custom = _dict(metadata.get("spend_logs_metadata"))
     route = (custom.get("route") or metadata.get("user_api_key_alias")
              or metadata.get("user_api_key_team_alias") or row.get("team_id"))
@@ -94,13 +92,13 @@ def row_record(row: dict) -> UsageRecord | None:
     batch = row.get("call_type") == "aretrieve_batch"
     requests = 1
     if batch:
-        requests = (_int(metadata.get("batch_successful_requests"))
-                    + _int(metadata.get("batch_failed_requests"))) or 1
+        requests = (to_int(metadata.get("batch_successful_requests"))
+                    + to_int(metadata.get("batch_failed_requests"))) or 1
     provider = _provider(row)
     model = str(row.get("model") or row.get("model_group") or "")
     if not model:
         raise KeyError("missing 'model'")
-    when = _time({"ts": row.get("startTime")})
+    when = parse_time(row.get("startTime"))
     return UsageRecord(
         provider=provider,
         model=model.removeprefix("models/") if provider == "google" else model,
@@ -125,9 +123,9 @@ def row_record(row: dict) -> UsageRecord | None:
     )
 
 
-def load(path: Path, text: str) -> list[UsageRecord]:
+def load(path: Path, text: str, notes: list[str]) -> list[UsageRecord]:
     records = []
-    for where, row in _json_rows(text):
+    for where, row in json_rows(path, text, notes):
         try:
             record = row_record(row)
         except (KeyError, TypeError, ValueError, ValidationError) as exc:

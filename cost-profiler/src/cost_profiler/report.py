@@ -13,6 +13,7 @@ from .pricing import stale_price_note
 from .sizes import CostlyRequest, CostSpread, RouteSizes, costliest_requests, cost_spread, request_sizes
 
 TOP_CUSTOMERS = 10
+MAX_ROWS = 50     # in a table by model, route or label; ids inside the names can make thousands of them
 
 
 def _usd(value: float | None) -> str:
@@ -52,12 +53,30 @@ def _monthly(profile: Profile, value: float | None) -> float | None:
     return None if value is None or factor is None else value * factor
 
 
+def listed(rows: dict[str, Stats]) -> list[tuple[str, Stats]]:
+    """The rows of a breakdown, costliest first, with everything past MAX_ROWS added up in the last one."""
+    items = list(rows.items())
+    if len(items) <= MAX_ROWS + 1:
+        return items
+    rest = Stats()
+    for _, stats in items[MAX_ROWS:]:
+        rest.include(stats)
+    return [*items[:MAX_ROWS], (f"{len(items) - MAX_ROWS:,} more", rest)]
+
+
+def per_route(intro: str, rows: list) -> tuple[str, list]:
+    """What to say above a table with a row per route, and its rows: the costliest routes when there are many."""
+    if len(rows) <= MAX_ROWS:
+        return intro, rows
+    return f"{intro} Only the costliest routes are listed.", rows[:MAX_ROWS]
+
+
 def _stats_table(title: str, rows: dict[str, Stats], total: float) -> list[str]:
     lines = [
         f"| {title} | Spend | Share | Requests | Input | Cache hit | Output | Output $ share |",
         "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    for name, stats in rows.items():
+    for name, stats in listed(rows):
         share = stats.cost.total / total if total else None
         lines.append(
             f"| {md_cell(name)} | {_usd(stats.cost.total)} | {_pct(share)} | {stats.requests:,} | "
@@ -232,6 +251,7 @@ def _unusual_days(spikes: list[DaySpend]) -> list[str]:
     return lines + [""]
 
 
+SIZES_INTRO = "Tokens per request, per route."
 SIZES_NOTE = ('Output p95 and the largest output are the evidence for a max_tokens cap: a cap a little above p95 stops runaway answers without cutting normal ones; check the truncation rate after. Input growth per call is the median rise in prompt tokens from one call to the next in a task; large growth means the whole history is resent each turn, so cache it or trim it.')
 
 
@@ -242,7 +262,8 @@ def growth_text(row: RouteSizes) -> str:
 def _sizes(rows: list[RouteSizes]) -> list[str]:
     if not rows:
         return []
-    lines = ["## Request sizes", "", "Tokens per request, per route.", "",
+    intro, rows = per_route(SIZES_INTRO, rows)
+    lines = ["## Request sizes", "", intro, "",
              "| Route | Requests | Input p50 | Input p95 | Output p50 | Output p95 | Output max | Input growth per call |",
              "|---|---:|---:|---:|---:|---:|---:|---:|"]
     lines += [f"| {md_cell(r.route)} | {r.requests:,} | {r.input_p50:,} | {r.input_p95:,} | {r.output_p50:,} | "
@@ -250,6 +271,7 @@ def _sizes(rows: list[RouteSizes]) -> list[str]:
     return lines + ["", f"- {SIZES_NOTE}", ""]
 
 
+SPREAD_INTRO = "What one request costs, per route."
 SPREAD_NOTE = ("When the costliest 1% of requests carry a large share of spend, start there: look up those "
                "requests for very long prompts, runaway output, or loops, and cap or route them.")
 SPREAD_HEADERS = ["Route", "Requests", "Median", "p90", "p99", "Largest", "Costliest 1% of requests",
@@ -264,7 +286,8 @@ def spread_rows(rows: list[CostSpread]) -> list[list[str]]:
 def _spread(rows: list[CostSpread]) -> list[str]:
     if not rows:
         return []
-    lines = ["## Cost per request", "", "What one request costs, per route.", "",
+    intro, rows = per_route(SPREAD_INTRO, rows)
+    lines = ["## Cost per request", "", intro, "",
              "| " + " | ".join(SPREAD_HEADERS) + " |", "|---|" + "---:|" * (len(SPREAD_HEADERS) - 1)]
     lines += [md_row(row) for row in spread_rows(rows)]
     return lines + ["", f"- {SPREAD_NOTE}", ""]
@@ -306,6 +329,7 @@ def _tasks(profile: Profile) -> list[str]:
     ]
 
 
+TASK_ROUTE_INTRO = "A task belongs to the route that carried most of its cost."
 TASK_ROUTE_HEADERS = ["Route", "Tasks", "Succeeded", "Failed", "Cost per task", "Cost per completed task",
                       "Share of task spend"]
 
@@ -325,7 +349,8 @@ def _task_routes(profile: Profile) -> list[str]:
     rows = task_route_rows(profile)
     if not rows:
         return []
-    lines = ["Per route (a task belongs to the route that carried most of its cost):", "",
+    intro, rows = per_route(TASK_ROUTE_INTRO, rows)
+    lines = [f"**Per route.** {intro}", "",
              "| " + " | ".join(TASK_ROUTE_HEADERS) + " |", "|---|" + "---:|" * (len(TASK_ROUTE_HEADERS) - 1)]
     return lines + [md_row(row) for row in rows] + [""]
 

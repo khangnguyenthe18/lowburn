@@ -43,7 +43,7 @@ def is_baseline(doc: Any) -> bool:
     return isinstance(doc, dict) and FORMAT_KEY in doc
 
 
-def load(path: Path, text: str) -> list[UsageRecord]:
+def load(path: Path, text: str, notes: list[str] | None = None) -> list[UsageRecord]:
     try:
         doc = json.loads(text)
     except json.JSONDecodeError as exc:

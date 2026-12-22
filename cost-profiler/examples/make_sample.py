@@ -29,8 +29,9 @@ Rows of the last two routes carry a prompt fingerprint (`prompt_fp`), as an app 
 log prompt text would: block hashes of the synthetic prompt, never the text.
 
 Usage:
-  python examples/make_sample.py                         # writes sample_requests.jsonl and sample_revenue.csv
-  python examples/make_sample.py --site ../site/sample-report.html   # also renders the page
+  python examples/make_sample.py          # writes sample_requests.jsonl and sample_revenue.csv
+
+The website's build (site-src/build.py) turns the two files into its sample report with site_page().
 """
 
 from __future__ import annotations
@@ -270,7 +271,8 @@ def generate(seed: int = SEED) -> list[dict]:
     return rows
 
 
-def render_site_page(log: Path, page: Path) -> None:
+def site_page(log: Path) -> str:
+    """The website's sample report, from the two files this script writes."""
     from cost_profiler.adapters import load_file
     from cost_profiler.analyze import build_profile, by_label
     from cost_profiler.findings import Assumptions, find_opportunities
@@ -278,16 +280,17 @@ def render_site_page(log: Path, page: Path) -> None:
     from cost_profiler.margins import customer_margins, load_revenue
     from cost_profiler.pricing import load_price_table
 
-    profile = build_profile(load_file(log), load_price_table(None))
-    findings = find_opportunities(profile, Assumptions(reprice={OPUS: SONNET}))
+    prices = load_price_table(None)
+    profile = build_profile(load_file(log), prices)
+    findings = find_opportunities(profile, Assumptions(reprice={OPUS: "claude-sonnet-5-6"}))
     margins = customer_margins(profile, load_revenue(log.with_name("sample_revenue.csv")))
     html = render_html(profile, findings, title="Sample report: a helpdesk product's LLM spend",
-                                notice=NOTICE, home=("./", "Lowburn"), web_fonts=True,
-                                description=("A sample LLM cost report on synthetic data: spend by model, route, "
-                                             "customer and day, cost per completed task, and ranked savings."),
-                                canonical="https://khangnguyenthe18.github.io/lowburn/sample-report.html",
-                                margins=margins, groups={"team": by_label(profile, "team")})
-    page.write_text(html.replace("<title>", SITE_ICON + "<title>", 1), encoding="utf-8")
+                       notice=NOTICE, home=("./", "Lowburn"), web_fonts=True,
+                       description=("A sample LLM cost report on synthetic data: spend by model, route, "
+                                    "customer and day, cost per completed task, and ranked savings."),
+                       canonical="https://khangnguyenthe18.github.io/lowburn/sample-report.html",
+                       margins=margins, groups={"team": by_label(profile, "team")}, today=prices.verified_on)
+    return html.replace("<title>", SITE_ICON + "<title>", 1)
 
 
 SITE_ICON = '<link rel="icon" href="favicon.svg" type="image/svg+xml">'  # the site's icon, on the site's copy only
@@ -296,7 +299,6 @@ SITE_ICON = '<link rel="icon" href="favicon.svg" type="image/svg+xml">'  # the s
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-o", "--output", type=Path, default=Path(__file__).with_name("sample_requests.jsonl"))
-    parser.add_argument("--site", type=Path, help="also render the HTML report to this path")
     args = parser.parse_args()
     rows = generate()
     args.output.write_text("".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows), encoding="utf-8")
@@ -305,9 +307,6 @@ def main() -> None:
     revenue.write_text("customer,monthly_revenue_usd\n" + "".join(f"{c},{v}\n" for c, v in revenue_rows()),
                        encoding="utf-8")
     print(f"wrote {revenue}", file=sys.stderr)
-    if args.site:
-        render_site_page(args.output, args.site)
-        print(f"wrote {args.site}", file=sys.stderr)
 
 
 if __name__ == "__main__":

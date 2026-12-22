@@ -1,0 +1,23 @@
+title: Guides | Lowburn
+description: Short guides on cutting LLM API costs without losing quality, each from a measured result.
+og_title: Guides on cutting LLM costs
+og_description: Short guides on cutting LLM API costs without losing quality, each from a measured result.
+type: website
+schema: CollectionPage
+headline: Guides on cutting LLM costs
+---
+<section class="cover" aria-labelledby="g-title">
+  <div class="wrap">
+    <h1 id="g-title">Guides</h1>
+    <p class="lede">Short notes on cutting what LLM features cost, each from something that was measured.</p>
+    <p class="base">Four guides, two or three minutes each</p>
+  </div>
+</section>
+<div class="wrap">
+  <ul class="guides">
+    <li><h2><a href="cost-per-completed-task.html">Cost per completed task: the number to cut</a></h2><p>Why price per call and price per token mislead when you cut LLM costs, how to compute cost per completed task, and what to log to get it.</p></li>
+    <li><h2><a href="read-a-cost-flame-graph.html">How to read an LLM cost flame graph</a></h2><p>One picture of a whole bill: which feature spent it, on which model, and on which kind of token. Five shapes give most leaks away.</p></li>
+    <li><h2><a href="gemini-implicit-caching.html">Why Gemini's implicit caching saved nothing</a></h2><p>Gemini caches prompts implicitly, but only past a minimum length and only from the first token. On a support agent that meant a 0% cache hit rate, for two different reasons.</p></li>
+    <li><h2><a href="lower-reasoning-effort.html">Lower reasoning effort did not lower our cost</a></h2><p>Dropping Gemini's thinking level from high to medium on a support agent: accuracy held, and cost changed by somewhere between 7% less and 9% more.</p></li>
+  </ul>
+</div>

@@ -25,7 +25,8 @@ from pydantic import ValidationError
 
 from ..finish import worst
 from ..models import InputError, UsageRecord
-from .request_log import _json_rows, _time, request_id_of, scalar_labels
+from .reading import Rows, json_rows, parse_time
+from .request_log import request_id_of, scalar_labels
 
 _VENDORS = {"anthropic": "anthropic", "openai": "openai", "google": "google"}
 
@@ -79,7 +80,7 @@ def generation_record(row: dict) -> UsageRecord:
     prompt = _count(data, "native_tokens_prompt", "tokens_prompt")
     cached = min(prompt, _count(data, "native_tokens_cached"))
     output = _count(data, "native_tokens_completion", "tokens_completion")
-    when = _time({"ts": data.get("created_at")})
+    when = parse_time(data.get("created_at"))
     finish = "failed" if data.get("cancelled") is True else worst(
         [data.get("finish_reason"), data.get("native_finish_reason")])
     labels = scalar_labels({"gateway": "openrouter", "provider_name": data.get("provider_name"),
@@ -103,12 +104,12 @@ def generation_record(row: dict) -> UsageRecord:
     )
 
 
-def _rows(text: str) -> list[tuple[str, Any]]:
+def _rows(path: Path, text: str, notes: list[str]) -> Rows:
     """One saved response or row as a whole JSON object, else a JSON array or JSON Lines."""
     try:
         doc = json.loads(text)
     except json.JSONDecodeError:
-        return _json_rows(text)
+        return json_rows(path, text, notes)
     if isinstance(doc, dict):
         return [("item 1", doc)]
     if isinstance(doc, list):
@@ -116,9 +117,9 @@ def _rows(text: str) -> list[tuple[str, Any]]:
     raise InputError("expected OpenRouter generation objects")
 
 
-def load(path: Path, text: str) -> list[UsageRecord]:
+def load(path: Path, text: str, notes: list[str]) -> list[UsageRecord]:
     records = []
-    for where, row in _rows(text):
+    for where, row in _rows(path, text, notes):
         try:
             records.append(generation_record(row))
         except (KeyError, TypeError, ValueError, ValidationError) as exc:

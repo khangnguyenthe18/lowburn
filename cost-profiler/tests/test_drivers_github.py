@@ -63,7 +63,7 @@ def test_compare_reports_what_changed_spend(table):
     assert ("Spend per period: $12.00 before, $33.00 after (+$21.00, +175%). More or fewer requests account for "
             "+$11.00; cost per request for +$10.00.") in markdown
     assert "| a | 10 -> 20 | $1.00 -> $1.50 | +$10.00 | +$10.00 | uncached input +$10.00 |" in markdown
-    assert "| new | 0 -> 1 | - -> $3.00 | +$3.00 | +$0.0000 | - | new route |" in markdown
+    assert "| new | 0 -> 1 | - -> $3.00 | +$3.00 | $0 | - | new route |" in markdown
     doc = json.loads(render_compare_json(comparison))["spend_change"]
     assert [r["status"] for r in doc["routes"]] == [BOTH, NEW, GONE] and doc["change_usd"] == pytest.approx(21.0)
 

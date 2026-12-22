@@ -8,6 +8,12 @@ The 95% interval on the relative change uses the delta method on the log of each
 ratio estimate (cost summed over units divided by successes summed over units), treating
 units as independent. It needs per-request rows (or task ids); aggregated exports get a
 point estimate only.
+
+A task id found in both periods is the same task run twice, as when an eval runs before and after
+a change. Then the two estimates are not independent: a task that is dear in one period is dear in
+the other, and what they share says nothing about the change. The interval subtracts that
+covariance, which narrows it. With no ids in common the covariance is zero, and with ids that
+match by accident it is close to zero, so there is nothing to switch on.
 """
 
 from __future__ import annotations
@@ -21,6 +27,7 @@ from .pricing import PricedRecord
 Z95 = 1.96
 MIN_UNITS_FOR_INTERVAL = 2
 FEW_UNITS = 30
+PAIRED_NOTE_SHARE = 0.1       # of the smaller period's tasks: fewer in common hardly move the interval
 
 PER_TASK = "cost per completed task"
 PER_REQUEST = "cost per request"
@@ -80,6 +87,7 @@ class Comparison:
     quality: Quality
     period_savings: float | None
     monthly_savings: float | None
+    paired_tasks: int = 0      # task ids found in both periods
     by_route: list[SliceChange] = field(default_factory=list)
     model_share: list[tuple[str, float | None, float | None]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -101,8 +109,30 @@ def _ratio(pairs: list[tuple[float, int]]) -> UnitCost:
     return UnitCost(value, total_units, n, math.sqrt(variance) / value)
 
 
-def _task_pairs(priced: list[PricedRecord]) -> list[tuple[float, int]]:
-    return [(cost, 1 if ok is True else 0) for cost, ok in task_outcomes(priced).values()]
+def _task_pairs(priced: list[PricedRecord]) -> dict[str, tuple[float, int]]:
+    return {task: (cost, 1 if ok is True else 0) for task, (cost, ok) in task_outcomes(priced).items()}
+
+
+def _covariance(before: dict[str, float], after: dict[str, float]) -> float:
+    """Of the two periods' means, from the tasks they share. Both hold deviations from their own mean."""
+    shared = before.keys() & after.keys()
+    if len(shared) < MIN_UNITS_FOR_INTERVAL:
+        return 0.0
+    product = sum(before[task] * after[task] for task in shared)
+    return product / (len(before) * len(after)) * len(shared) / (len(shared) - 1)
+
+
+def _log_cost_deviations(tasks: dict[str, tuple[float, int]], value: float) -> dict[str, float]:
+    """How far each task pulls the log of the unit cost from its value (the delta method's linear term)."""
+    mean_cost = sum(cost for cost, _ in tasks.values()) / len(tasks)
+    return {task: (cost - value * done) / mean_cost for task, (cost, done) in tasks.items()}
+
+
+def _paired_covariance(before: Profile, after: Profile, b: UnitCost, a: UnitCost) -> float:
+    if not b.value or not a.value:
+        return 0.0
+    return _covariance(_log_cost_deviations(_task_pairs(before.priced), b.value),
+                       _log_cost_deviations(_task_pairs(after.priced), a.value))
 
 
 def _request_unit_cost(priced: list[PricedRecord]) -> UnitCost:
@@ -119,18 +149,19 @@ def _has_successes(profile: Profile) -> bool:
 
 def _unit_cost(metric: str, priced: list[PricedRecord]) -> UnitCost:
     if metric == PER_TASK:
-        return _ratio(_task_pairs(priced))
+        return _ratio(list(_task_pairs(priced).values()))
     return _request_unit_cost(priced)
 
 
-def _change(before: UnitCost, after: UnitCost) -> tuple[float | None, float | None, float | None]:
+def _change(before: UnitCost, after: UnitCost,
+            covariance: float = 0.0) -> tuple[float | None, float | None, float | None]:
     if not before.value or after.value is None:
         return None, None, None
     change = after.value / before.value - 1
     if before.log_se is None or after.log_se is None or after.value <= 0:
         return change, None, None
     log_change = math.log(after.value / before.value)
-    spread = Z95 * math.hypot(before.log_se, after.log_se)
+    spread = Z95 * math.sqrt(max(0.0, before.log_se ** 2 + after.log_se ** 2 - 2 * covariance))
     return change, math.exp(log_change - spread) - 1, math.exp(log_change + spread) - 1
 
 
@@ -152,13 +183,18 @@ def _success_rate(profile: Profile) -> tuple[float | None, int]:
     return (tasks.succeeded / known, known) if known else (None, 0)
 
 
+def _success_deviations(profile: Profile, rate: float) -> dict[str, float]:
+    return {task: ok - rate for task, (_, ok) in task_outcomes(profile.priced).items() if ok is not None}
+
+
 def _quality(before: Profile, after: Profile) -> Quality:
     p_before, n_before = _success_rate(before)
     p_after, n_after = _success_rate(after)
     if p_before is None or p_after is None:
         return Quality(p_before, p_after)
     diff = p_after - p_before
-    se = math.sqrt(p_before * (1 - p_before) / n_before + p_after * (1 - p_after) / n_after)
+    shared = _covariance(_success_deviations(before, p_before), _success_deviations(after, p_after))
+    se = math.sqrt(max(0.0, p_before * (1 - p_before) / n_before + p_after * (1 - p_after) / n_after - 2 * shared))
     low, high = diff - Z95 * se, diff + Z95 * se
     if diff >= 0:
         status = QUALITY_HELD
@@ -199,7 +235,11 @@ def _model_share(before: Profile, after: Profile) -> list[tuple[str, float | Non
     return [(model, share(before, model), share(after, model)) for model in models]
 
 
-def _notes(metric: str, before: Profile, after: Profile, b: UnitCost, a: UnitCost) -> list[str]:
+def _paired_tasks(before: Profile, after: Profile) -> int:
+    return len(task_outcomes(before.priced).keys() & task_outcomes(after.priced).keys())
+
+
+def _notes(metric: str, before: Profile, after: Profile, b: UnitCost, a: UnitCost, paired: int) -> list[str]:
     notes = ["Both periods are priced with the same list-price table, so provider price changes "
              "are not counted as savings or losses."]
     if metric == PER_REQUEST:
@@ -212,7 +252,9 @@ def _notes(metric: str, before: Profile, after: Profile, b: UnitCost, a: UnitCos
                          "task_id and task_success to measure cost per completed task.")
     if b.log_se is None or a.log_se is None:
         notes.append("No interval: it needs per-request rows or task ids in both periods.")
-    elif min(b.samples, a.samples) < FEW_UNITS:
+    elif metric == PER_TASK and paired >= max(MIN_UNITS_FOR_INTERVAL, PAIRED_NOTE_SHARE * min(b.samples, a.samples)):
+        notes.append(f"{paired:,} task ids are in both periods, so the interval compares each of those tasks with itself.")
+    if b.log_se is not None and a.log_se is not None and min(b.samples, a.samples) < FEW_UNITS:
         notes.append(f"Under {FEW_UNITS} {'tasks' if metric == PER_TASK else 'requests'} in a period: "
                      "the interval is a rough guide.")
     for label, profile in (("before", before), ("after", after)):
@@ -232,7 +274,8 @@ def compare(before: Profile, after: Profile) -> Comparison:
     metric = PER_TASK if _has_successes(before) and _has_successes(after) else PER_REQUEST
     b = _unit_cost(metric, before.priced)
     a = _unit_cost(metric, after.priced)
-    change, low, high = _change(b, a)
+    paired = _paired_tasks(before, after) if metric == PER_TASK else 0
+    change, low, high = _change(b, a, _paired_covariance(before, after, b, a) if paired else 0.0)
     quality = _quality(before, after)
     verdict = _verdict(change, low, high)
     if verdict == SAVED and quality.status == QUALITY_DROPPED:
@@ -257,7 +300,8 @@ def compare(before: Profile, after: Profile) -> Comparison:
         quality=quality,
         period_savings=period_savings,
         monthly_savings=monthly,
+        paired_tasks=paired,
         by_route=_routes(metric, before, after),
         model_share=_model_share(before, after),
-        notes=_notes(metric, before, after, b, a),
+        notes=_notes(metric, before, after, b, a, paired),
     )

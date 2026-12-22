@@ -117,7 +117,7 @@ def test_short_calls_on_a_large_model_suggest_its_smaller_tier(table):
     [finding] = _find(profile, "smaller-model:")
     assert finding.kind == TRADEOFF
     assert finding.title == ("Route 'triage' makes short calls on claude-opus-5-5: the same tokens on "
-                             "claude-sonnet-5-5 would cost 50% less")
+                             "claude-sonnet-5-6 would cost 50% less")
     assert finding.savings == pytest.approx(30 * (1_500 * 2 + 40 * 10) / 1e6)
     assert "median 1,500 tokens in and 40 out over 30 requests" in finding.basis
     assert "try claude-haiku-5-5 next" in finding.action

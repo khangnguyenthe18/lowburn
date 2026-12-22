@@ -10,12 +10,12 @@ an upper bound.
 
 from __future__ import annotations
 
-import csv
-import io
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .adapters.reading import read_text, table_rows
 from .analyze import Profile
 from .models import InputError
 
@@ -74,8 +74,14 @@ def _pick(header: list[str], names: tuple[str, ...], what: str) -> str:
     raise InputError(f"revenue CSV needs a {what} column (one of: {', '.join(names)})")
 
 
+_DECIMAL_COMMA = re.compile(r"(?:\d{1,3}(?:[.\s]\d{3})+|\d+),\d{1,2}")
+
+
 def _money(raw: str, where: str) -> float:
-    text = (raw or "").strip().replace("$", "").replace(",", "")
+    text = (raw or "").strip().replace("$", "").strip()
+    if _DECIMAL_COMMA.fullmatch(text):          # 1.234,50 as spreadsheets in much of Europe write it
+        text = text.replace(".", "").replace(",", ".")
+    text = re.sub(r"[,\s]", "", text)
     try:
         value = float(text)
     except ValueError as exc:
@@ -88,21 +94,18 @@ def _money(raw: str, where: str) -> float:
 
 
 def load_revenue(path: Path) -> dict[str, float]:
-    try:
-        text = path.read_text("utf-8-sig")
-    except OSError as exc:
-        raise InputError(f"{path}: cannot read file: {exc}") from exc
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
+    text = read_text(path)
+    if not text.strip():
         raise InputError(f"{path}: empty revenue CSV")
-    customer_col = _pick(reader.fieldnames, CUSTOMER_COLUMNS, "customer")
-    revenue_col = _pick(reader.fieldnames, REVENUE_COLUMNS, "monthly revenue")
+    names, rows = table_rows(path, text)
+    customer_col = _pick(names, CUSTOMER_COLUMNS, "customer")
+    revenue_col = _pick(names, REVENUE_COLUMNS, "monthly revenue")
     revenue: dict[str, float] = {}
-    for number, row in enumerate(reader, start=2):
+    for where, row in rows:
         customer = (row.get(customer_col) or "").strip()
         if not customer:
             continue
-        revenue[customer] = revenue.get(customer, 0.0) + _money(row.get(revenue_col, ""), f"{path} line {number}")
+        revenue[customer] = revenue.get(customer, 0.0) + _money(row.get(revenue_col, ""), f"{path} {where}")
     if not revenue:
         raise InputError(f"{path}: no customer rows")
     return revenue

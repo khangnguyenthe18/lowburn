@@ -1,10 +1,11 @@
 """The Gemini arms, agent loop, fake client and --provider gemini runs. No network."""
 
+import importlib
+import importlib.util
 import json
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-import httpx
 import pytest
 from google.genai import errors, types
 
@@ -13,7 +14,7 @@ from cost_profiler.pricing import load_price_table
 from support_demo.budget import Ledger
 from support_demo.cases import CASES
 from support_demo.compare import summarize
-from support_demo.gemini_agent import make_gemini_client, run_gemini_task
+from support_demo.gemini_agent import TRANSPORT_ERRORS, make_gemini_client, run_gemini_task
 from support_demo.gemini_arms import (
     FUNCTION_DECLARATIONS, GEMINI_ARMS, build_gemini_request, first_user_content,
 )
@@ -191,7 +192,9 @@ def test_turn_limit(tmp_path):
     (_api_error(errors.ClientError, 403, "PERMISSION_DENIED"), "fatal", "403 PERMISSION_DENIED: boom"),
     (_api_error(errors.ClientError, 429, "RESOURCE_EXHAUSTED"), "rate_limit", "rate limited after SDK retries (quota?)"),
     (_api_error(errors.ServerError, 503, "UNAVAILABLE"), None, "API error 503"),
-    (httpx.ConnectTimeout("slow"), None, "connection error: ConnectTimeout"),
+    # A timeout from each HTTP library installed: google-genai 3 uses httpx2, 2.x httpx.
+    *[(importlib.import_module(name).ConnectTimeout("slow"), None, "connection error: ConnectTimeout")
+      for name in ("httpx2", "httpx") if importlib.util.find_spec(name)],
 ])
 def test_api_errors(tmp_path, exc, stop, error):
     ledger = _ledger(tmp_path)
@@ -297,3 +300,9 @@ def test_compare_refuses_to_merge_providers(tmp_path):
     gemini = _write_run(tmp_path / "g", "google", USAGE)
     claude = _write_run(tmp_path / "c", "anthropic", {"input_tokens": 10, "output_tokens": 5})
     assert "mix providers" in summarize([gemini, claude])
+
+
+def test_transport_errors_cover_the_sdk_http_library():
+    import google.genai._api_client as api_client
+    libraries = [lib for lib in (getattr(api_client, "httpx2", None), getattr(api_client, "httpx", None)) if lib]
+    assert libraries and all(lib.TransportError in TRANSPORT_ERRORS for lib in libraries)

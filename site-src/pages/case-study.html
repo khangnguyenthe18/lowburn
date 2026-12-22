@@ -1,0 +1,101 @@
+title: Case study: a support agent 33% cheaper per resolved ticket | Lowburn
+description: A measured before-and-after on a customer-support agent: three fixes that leave the model alone cut cost per completed task by 33%, with all 120 test tickets still resolved correctly.
+og_title: A support agent 33% cheaper per resolved ticket
+og_description: Same model, same 20 tickets run twice, every answer graded by code. What worked, what did not, and why.
+type: article
+schema: Article
+headline: A support agent, 33% cheaper per resolved ticket
+contact_title: Find out what your agent spends
+contact_text: A free snapshot from your usage export shows where the money goes and the largest likely savings, in dollars.
+contact_link: <a href="index.html#services">See how an engagement works</a>
+---
+<section class="cover" aria-labelledby="cs-title">
+  <div class="wrap">
+    <h1 id="cs-title">A support agent, 33% cheaper per resolved ticket</h1>
+    <p class="lede">A before-and-after measurement on a customer-support agent: the same model and the same 20 tickets, each run twice, every answer graded by code. Three fixes that leave the model alone cut the cost per completed task by a third, and accuracy did not move.</p>
+    <dl class="figures">
+      <div class="lead"><dt>Cost per completed ticket</dt><dd>$0.0218 to $0.0145</dd></div>
+      <div><dt>Tickets resolved correctly</dt><dd>120 of 120</dd></div>
+      <div><dt>Saving, 95% interval</dt><dd>27% to 38%</dd></div>
+    </dl>
+    {{case_graph}}
+  </div>
+</section>
+<div class="wrap under"><p>What one ticket paid for before the fixes. The hatched parts are what the fixes took out. Every later call sends the prompt and all tool results again, which is why one bloated record is paid for more than once.</p></div>
+
+<section class="sec" aria-labelledby="agent-title">
+  <div class="wrap split">
+    <h2 id="agent-title">The agent and the test</h2>
+    <div class="prose">
+      <p>The agent answers customer emails for an outdoor-gear store. For each email it looks up the customer and the order with four tools, applies a written returns and refunds policy, and submits one resolution: which order, what action (refund, replacement, cancellation, denial and so on) and how much to refund.</p>
+      <p>The test set is 20 tickets, each with exactly one correct resolution under the policy: inside and outside the return window, final-sale items, restocking fees, lost and damaged parcels, warranty claims, price adjustments. A script checks the order, the action and the refund amount, so no model grades another model. The store, customers and orders are synthetic.</p>
+      <p>It ran on Google's Gemini 4 Hydrogen through the Gemini API, in December 2026. Each configuration ran every ticket twice: 120 tasks and 316 API calls in all.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec tight" aria-labelledby="changes-title">
+  <div class="wrap split">
+    <div>
+      <h2 id="changes-title">What changed</h2>
+      <p>The baseline has three habits common in production code. The free fixes undo them and change nothing else: same model, same reasoning level, same tools, same policy.</p>
+    </div>
+    <dl class="plain">
+      <div><dt>A stable prompt</dt><dd>The baseline started its instructions with the current time to the second, a common way to tell a model the date. The fix moves the date, at day precision, below the instructions, so every request begins with identical text that a provider can cache.</dd></div>
+      <div><dt>Lean tool results</dt><dd>The baseline's tools returned the whole internal record, pretty-printed: payment details, warehouse codes, carrier scans, audit logs. The fix returns only the fields a support decision uses. A test checks that both versions carry the same facts.</dd></div>
+      <div><dt>A reply length</dt><dd>The baseline asked for a warm, thorough email. The fix asks for at most 80 words: the decision, the reason and the next step.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="results-title">
+  <div class="wrap">
+    <h2 id="results-title">Results</h2>
+    <p class="intro">The free fixes were cheaper on 19 of the 20 tickets. Input fell by 40%, mostly from the leaner tool results, and reply tokens by 53%. Reasoning did not change, so it grew from a fifth of the cost to a third. Between the two runs of each configuration, the cost per ticket differed by less than 2%.</p>
+    {{case_tickets}}
+    {{case_table}}
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="null-title">
+  <div class="wrap">
+    <h2 id="null-title">What did not help</h2>
+    <div class="pair">
+      <div>
+        <h3>Caching saved nothing here</h3>
+        {{caching_chart}}
+        <p>Gemini caches a prompt only once it reaches 4,096 tokens. With the fixes in place, the longest prompt in the run was 3,019 tokens, so nothing could be cached. In the baseline, 28 requests were long enough, but each began with a different timestamp, so no two could share a cache. The stable prompt is still right: it starts paying as soon as the instructions or retrieved documents push prompts past the minimum.</p>
+      </div>
+      <div>
+        <h3>Lower reasoning saved nothing either</h3>
+        {{reasoning_interval}}
+        <p>Dropping the reasoning level from high to medium changed the cost by somewhere between 7% less and 9% more, and per ticket it swung from 37% cheaper to 51% dearer. It used slightly more reasoning tokens on average. Accuracy held, but a setting that does not lower the cost is not worth its risk, so the recommendation is to keep it high.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec tight" aria-labelledby="meaning-title">
+  <div class="wrap split">
+    <h2 id="meaning-title">What it means for your stack</h2>
+    <dl class="plain">
+      <div><dt>Look at what your tools return</dt><dd>In this agent, tool results were nearly half of the input, and input was 64% of the baseline bill.</dd></div>
+      <div><dt>Set reply lengths on purpose</dt><dd>Output is billed at several times the input price, and nobody reads the extra words.</dd></div>
+      <div><dt>Check caching against the provider's minimum</dt><dd>On short prompts it may not apply at all; on long ones, one volatile line at the top switches it off.</dd></div>
+      <div><dt>Measure reasoning settings, do not assume them</dt><dd>A lower setting is not automatically cheaper, and the only way to know is cost per completed task on your own traffic.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="sec tight" aria-labelledby="limits-title">
+  <div class="wrap split">
+    <h2 id="limits-title">Method and limits</h2>
+    <div class="prose">
+      <p>One synthetic store, 20 tickets and one model; your traffic will differ, which is why an audit measures it. The grader checks the order, the action and the refund amount, not the tone of the reply. Costs are Gemini list prices checked on 16 December 2026; the free tier bills nothing, and prices for some Gemini models change in January 2027. The 95% interval comes from resampling the 20 tickets.</p>
+      <p>The same run is also written up as the <a href="sample-statement.html">savings statement</a> a client receives after each change. To check it yourself, <a href="profile.html#sample-compare">put the run's own request logs through the profiler</a> in your browser.</p>
+      <p>The agent, the test set, the grader and the cost tools are open source, with the instructions to rerun everything: <a href="https://github.com/khangnguyenthe18/lowburn">source on GitHub</a>.</p>
+    </div>
+  </div>
+</section>
+
+{{contact}}

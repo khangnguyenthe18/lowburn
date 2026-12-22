@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -7,6 +8,7 @@ from cost_profiler.analyze import build_profile, daily_spend
 from cost_profiler.cli import main
 from cost_profiler.findings import find_opportunities
 from cost_profiler.html_report import render_html
+from cost_profiler.report import MAX_ROWS, render_json, render_markdown
 
 T0 = datetime(2026, 12, 1, tzinfo=UTC)
 EVIL = '<script>alert("x")</script>'
@@ -39,12 +41,16 @@ def test_sections_charts_and_tables(table, make_record):
     for heading in ("Summary", "What to change", "What the money paid for", "Spend per day",
                     "Spend by model", "Spend by route, workspace or project", "Spend by customer",
                     "Cost per task", "Notes"):
-        assert f"<h2>{heading}</h2>" in page
-    assert page.count("<svg") == page.count("</svg>") >= 4
+        assert re.search(rf"<h2[^>]*>{re.escape(heading)}</h2>", page), heading
+    assert page.count('class="flame"') == 1 and page.count("<svg") == page.count("</svg>") == 1
     assert page.count("<table>") >= 5
+    # Every section is in the list of sections, and every link there has a target.
+    anchors = re.findall(r'<a href="#([^"]+)">', page)
+    assert len(anchors) == len(set(anchors)) == page.count("<section ")
+    assert all(f'<section id="{anchor}">' in page for anchor in anchors)
     assert "Cost per completed task" in page
     # The spike day is drawn in ink and labelled with its multiple of the median day.
-    assert 'fill="#0a070a"' in page and ">5.0x</text>" in page
+    assert page.count('<g class="odd">') == 1 and ">5.0x</span>" in page
     # Every bar has an exact value for hover.
     assert re.search(r"<title>2026-12-07: \$50\.00 \(5\.0x the median day\)</title>", page)
 
@@ -84,3 +90,36 @@ def test_description_and_canonical_are_escaped(table, make_record):
     page = render_html(profile, [], description='Costs "and" <more>', canonical="https://example.com/a?b=1&c=2")
     assert '<meta name="description" content="Costs &quot;and&quot; &lt;more&gt;">' in page
     assert '<link rel="canonical" href="https://example.com/a?b=1&amp;c=2">' in page
+
+
+# Names with an id in them make one route per request ------------------------------------------
+
+def _many_routes(table, make_record, routes, calls=5):
+    """Route r0 is the costliest, then r1, and so on."""
+    return build_profile([make_record(route=f"r{i}", task_id=f"t{i}-{n}", output_tokens=2000 - i, per_request=True,
+                                      start=T0 + timedelta(minutes=n))
+                          for i in range(routes) for n in range(calls)], table)
+
+
+def test_long_breakdowns_end_in_one_row_for_the_rest(table, make_record):
+    profile = _many_routes(table, make_record, 200)
+    rest = sum(stats.cost.total for stats in list(profile.by_route.values())[MAX_ROWS:])
+    share = f"{rest / profile.total.cost.total:.0%}"
+    page, text = render_html(profile, []), render_markdown(profile, [])
+    routes = page.split('id="routes"')[1].split("</section>")[0]
+    assert routes.count("<tr>") == 1 + MAX_ROWS + 1
+    assert f"<td>r{MAX_ROWS - 1}</td>" in routes and f"<td>r{MAX_ROWS}</td>" not in routes
+    assert re.search(rf"<td>150 more</td><td class=.bar. style=.--w:0.0%.>\$[\d.,]+</td><td>{share}</td><td>750</td>", routes)
+    assert re.search(rf"^\| 150 more \| \$[\d.,]+ \| {share} \| 750 \|", text, re.M)
+    for heading in ("Per route", "Request sizes"):
+        assert "Only the costliest routes are listed." in page.split(f">{heading}<")[-1][:400], heading
+    assert text.count("Only the costliest routes are listed.") == 2
+    assert text.count("\n| r49 |") == 3 and "\n| r50 |" not in text       # spend, tasks and sizes
+    assert len(json.loads(render_json(profile, []))["by_route"]) == 200       # the data keeps every row
+
+
+@pytest.mark.parametrize("routes", [1, 2, MAX_ROWS, MAX_ROWS + 1])
+def test_short_breakdowns_list_every_row(table, make_record, routes):
+    page = render_html(profile := _many_routes(table, make_record, routes), [])
+    assert " more</td>" not in page
+    assert all(f"<td>{name}</td>" in page for name in profile.by_route)

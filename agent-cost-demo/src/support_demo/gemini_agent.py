@@ -7,12 +7,12 @@ stops at the first submit_resolution call and gives up after the arm's turn limi
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 from datetime import UTC, datetime
 from typing import Any, Callable
 
-import httpx
 from google.genai import errors
 
 from .agent import CallLog, FatalAPIError, TaskResult
@@ -22,6 +22,21 @@ from .gemini_arms import GeminiArm, build_gemini_request, first_user_content
 from .tools import SUBMIT_TOOL, ToolError, run_tool
 
 PROVIDER = "google"
+
+
+def _transport_errors() -> tuple[type[Exception], ...]:
+    """Connection and timeout errors of the HTTP libraries google-genai may send with: httpx2
+    from version 3 on, httpx before it (and in 3 when the caller passes an httpx client)."""
+    found = []
+    for name in ("httpx2", "httpx"):
+        try:
+            found.append(importlib.import_module(name).TransportError)
+        except ImportError:
+            continue
+    return tuple(found)
+
+
+TRANSPORT_ERRORS = _transport_errors()
 REQUEST_TIMEOUT_MS = 120_000
 # Free-tier per-minute limits are low: back off up to a minute before giving up.
 RETRY_ATTEMPTS = 6
@@ -141,7 +156,7 @@ def run_gemini_task(client: Any, arm: GeminiArm, case: Case, repeat: int, ledger
             else:
                 result.error = f"API error {exc.code}"
             return result
-        except httpx.TransportError as exc:  # includes timeouts
+        except TRANSPORT_ERRORS as exc:  # includes timeouts
             result.error = f"connection error: {type(exc).__name__}"
             return result
 

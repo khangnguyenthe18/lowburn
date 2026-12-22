@@ -1,8 +1,10 @@
 """Normalize how a response ended across providers.
 
-Sources (checked 2026-12-19):
+Sources (checked 2026-12-19; Anthropic and AI SDK 2026-12-22):
   Anthropic Messages  stop_reason: end_turn, max_tokens, stop_sequence, tool_use, pause_turn,
-                      refusal, model_context_window_exceeded (beta also: compaction)
+                      refusal, model_context_window_exceeded, schema_enforcement_failed (the output
+                      did not match the schema and has to be thrown away; beta also: compaction)
+  AI SDK              finishReason: stop, length, content-filter, tool-calls, error, interrupted, other
   OpenAI Chat         choices[].finish_reason: stop, length, tool_calls, content_filter, function_call
   OpenAI Responses    status incomplete with incomplete_details.reason: max_output_tokens,
                       max_messages, content_filter, steered, reasoning_deadline_exceeded;
@@ -27,7 +29,7 @@ _BLOCKED = {"refusal", "content_filter", "safety", "recitation", "language", "bl
             "spii", "image_safety", "image_prohibited_content", "image_recitation", "escalation",
             "pup_limited_disabled"}
 _FAILED = {"error", "interrupted", "failed", "cancelled", "malformed_function_call", "malformed_response",
-           "unexpected_tool_call", "too_many_tool_calls", "missing_thought_signature"}
+           "unexpected_tool_call", "too_many_tool_calls", "missing_thought_signature", "schema_enforcement_failed"}
 # When several choices disagree, the worst outcome wins.
 _SEVERITY: dict[str, int] = {"complete": 0, "failed": 1, "truncated": 2, "context_full": 3, "blocked": 4}
 
@@ -36,7 +38,7 @@ def normalize(value: Any) -> Finish | None:
     """One provider reason (any case) to a Finish, or None when it is missing or unknown."""
     if value in (None, ""):
         return None
-    reason = str(value).strip().lower()
+    reason = str(value).strip().lower().replace("-", "_")
     for names, finish in ((_TRUNCATED, "truncated"), (_CONTEXT_FULL, "context_full"), (_BLOCKED, "blocked"),
                           (_FAILED, "failed"), (_COMPLETE, "complete")):
         if reason in names:
@@ -60,7 +62,7 @@ def _first(items: Any, *keys: str) -> Any:
 def from_response(row: dict) -> Finish | None:
     """How a logged response ended: a flat stop_reason / finish_reason, OpenAI choices, a Responses
     status with incomplete_details, or Gemini candidates."""
-    for key in ("stop_reason", "finish_reason"):
+    for key in ("stop_reason", "finish_reason", "finishReason"):
         if row.get(key) not in (None, ""):
             return normalize(row[key])
     details = row.get("incomplete_details")

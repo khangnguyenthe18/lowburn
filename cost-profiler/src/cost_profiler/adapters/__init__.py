@@ -9,6 +9,7 @@ from typing import Any
 from .. import baseline
 from ..models import InputError, UsageRecord
 from . import anthropic_usage, langfuse, litellm, openai_usage, openrouter, otel, request_log
+from .reading import read_text, suffix_of
 
 FORMATS = ("auto", "anthropic-usage", "openai-usage", "requests", "otel", "litellm", "langfuse", "openrouter",
            "baseline")
@@ -45,8 +46,9 @@ def _row_format(row: Any) -> str | None:
 
 
 def _first_line(text: str) -> Any:
-    for line in text.splitlines():
-        if line.strip():
+    """The first line that is a JSON object; a log can open with a line from something else."""
+    for line in text.split("\n"):
+        if line.lstrip().startswith("{"):
             try:
                 return json.loads(line)
             except json.JSONDecodeError:
@@ -55,14 +57,14 @@ def _first_line(text: str) -> Any:
 
 
 def detect_format(path: Path, text: str) -> str:
-    if path.suffix.lower() == ".csv":
+    if request_log.is_table(path, text):
         return "requests"
     try:
         doc = json.loads(text)
     except json.JSONDecodeError:
         # JSON Lines: one object per line, from an app log or a tool's export
         return _row_format(_first_line(text)) or "requests"
-    if path.suffix.lower() in (".jsonl", ".ndjson"):
+    if suffix_of(path) in (".jsonl", ".ndjson"):
         return _row_format(doc) or "requests"  # a one-line JSON Lines file
     if baseline.is_baseline(doc):
         return "baseline"
@@ -83,25 +85,25 @@ def detect_format(path: Path, text: str) -> str:
             return "anthropic-usage"
         if isinstance(first, dict) and "results" in first:
             return "openai-usage"
-    if isinstance(doc, list):
-        return "requests"  # JSON array of request records
+    if isinstance(doc, list) or request_log.holds_calls(doc):
+        return "requests"  # an array of request records, one response, or an object with a list of them
     raise InputError(f"{path}: cannot tell the export format; pass --format explicitly")
 
 
-def load_file(path: Path, fmt: str = "auto") -> list[UsageRecord]:
+def load_file(path: Path | str, fmt: str = "auto", notes: list[str] | None = None) -> list[UsageRecord]:
+    """The usage rows of one file. What was left out while reading is described in `notes`."""
+    path = Path(path)
     if fmt not in FORMATS:
         raise InputError(f"unknown format {fmt!r}; choose one of {', '.join(FORMATS)}")
-    try:
-        text = path.read_text("utf-8-sig")
-    except OSError as exc:
-        raise InputError(f"{path}: cannot read file: {exc}") from exc
+    notes = [] if notes is None else notes
+    text = read_text(path)
     if not text.strip():
         raise InputError(f"{path}: file is empty")
 
     if fmt == "auto":
         fmt = detect_format(path, text)
     if fmt in _LINE_LOADERS:
-        return _LINE_LOADERS[fmt](path, text)
+        return _LINE_LOADERS[fmt](path, text, notes)
 
     try:
         doc = json.loads(text)

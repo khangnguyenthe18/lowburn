@@ -6,246 +6,251 @@
   <title>Lowburn: cut your AI burn, not your quality</title>
   <meta name="description" content="Fixed-price audits that lower what your product spends on LLM APIs, with every change proven on your own eval before it ships.">
   <meta property="og:title" content="Lowburn: cut your AI burn, not your quality">
-  <meta property="og:description" content="LLM cost audits measured as cost per completed task. Case study: a support agent 33% cheaper with every answer still correct.">
+  <meta property="og:description" content="Find what your product wastes on LLM APIs. Profile a log in your browser, or have it audited. Case study: a support agent 33% cheaper with every answer still correct.">
   <meta property="og:type" content="website">
-  <link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/">
   <meta property="og:url" content="https://khangnguyenthe18.github.io/lowburn/">
   <meta property="og:image" content="https://khangnguyenthe18.github.io/lowburn/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Lowburn: cut your AI burn, not your quality. A support agent 33% cheaper per resolved ticket.">
+  <meta property="og:image:alt" content="Lowburn: cut your AI burn, not your quality. One solved support ticket, a third cheaper than before.">
   <meta name="twitter:card" content="summary_large_image">
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "ProfessionalService", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/", "image": "https://khangnguyenthe18.github.io/lowburn/og.png", "description": "Fixed-price audits that lower what a product spends on LLM APIs, with every change proven on the client's own eval before it ships."}</script>
-  <meta name="theme-color" content="#f2f0f2">
+  <meta name="theme-color" content="#0a070a">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;display=swap">
+  <link rel="stylesheet" href="styles.css?v=aec694ec63">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "ProfessionalService", "url": "https://khangnguyenthe18.github.io/lowburn/", "name": "Lowburn", "image": "https://khangnguyenthe18.github.io/lowburn/og.png", "description": "Fixed-price audits that lower what your product spends on LLM APIs, with every change proven on your own eval before it ships."}</script>
+  <link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-
-  <header class="site-head tint">
+  <header class="site-head">
     <div class="wrap">
-      <a class="mark" href="index.html" aria-label="Lowburn home">
-        <svg viewBox="0 0 22 30" aria-hidden="true"><path d="M11 1S3 10 3 18.5a8 8 0 0 0 16 0C19 10 11 1 11 1Z" fill="#154bce"/><path d="M11 13s-3.5 3.6-3.5 6.4a3.5 3.5 0 0 0 7 0C14.5 16.6 11 13 11 13Z" fill="#fdfbfd"/></svg>
-        Lowburn
-      </a>
-      <nav class="site-nav" aria-label="Main">
+      <a class="brand" href="index.html" aria-label="Lowburn home"><svg class="mark" viewBox="0 0 24 23" aria-hidden="true"><path d="M0 18h24v5H0z" fill="currentColor"/><path d="M0 12h16v5H0z" fill="#a9cfff"/><path d="M0 6h10v5H0z" fill="#4c8df6"/><path d="M0 0h5v5H0z" fill="#154bce"/></svg>Lowburn</a>
+      <button class="menu-button" type="button" popovertarget="menu">Menu</button>
+      <nav id="menu" class="menu" popover aria-label="Main">
+        <a href="profile.html">Profile a log</a>
         <a href="case-study.html">Case study</a>
-        <a href="sample-report.html">Sample report</a>
+        <a href="index.html#services">Services</a>
         <a href="guides/index.html">Guides</a>
-        <a href="#engagement">How it works</a>
-        <a href="#faq">FAQ</a>
-        <a class="button" href="#contact">Request a snapshot</a>
+        <a href="index.html#contact">Contact</a>
       </nav>
+      <script>document.getElementById("menu").addEventListener("click", (e) => { if (e.target.closest("a")) e.currentTarget.hidePopover?.(); });</script>
     </div>
   </header>
-
   <main id="main">
-    <section class="hero tint" aria-labelledby="hero-title">
-      <div class="wrap hero-grid">
+<section class="cover" aria-labelledby="hero-title">
+  <div class="wrap">
+    <h1 id="hero-title" class="display">Cut your AI burn, not your quality.</h1>
+    <div class="say">
+      <p class="lede">Lowburn finds what your product wastes on LLM APIs, and proves each fix on your own eval before it ships.</p>
+      <div class="actions">
+        <a class="button" href="profile.html">Profile your log now</a>
+        <a href="#contact">Request a free snapshot</a>
+      </div>
+    </div>
+    <figure class="flame ticket" id="ticket" aria-label="What one solved support ticket pays for: 1.45¢ after the fixes, 2.18¢ before" style="--total:2.1792;--now:1.4510"><div class="stack"><ol><li class="total" style="--b:2.1792;--a:1.4510"><span class="f"><b>One solved support ticket</b><i><span class="now-cost">1.45¢</span><span class="was-cost">2.18¢</span></i></span><ol><li class="call" style="--b:0.3447;--a:0.3378"><span class="f" title="Call 1: 0.34¢ after the fixes, 0.34¢ before"><b>Call 1</b><i><span class="now-cost">0.34¢</span><span class="was-cost">0.34¢</span></i></span><ol><li class="kind" style="--b:0.2840;--a:0.2810"><span class="f" title="Input: 0.28¢ after the fixes, 0.28¢ before"><b>Input</b><i><span class="now-cost">0.28¢</span><span class="was-cost">0.28¢</span></i></span><ol><li class="part" style="--b:0.2840;--a:0.2810"><span class="f" title="Prompt: 0.28¢ after the fixes, 0.28¢ before"><b>Prompt</b><i><span class="now-cost">0.28¢</span><span class="was-cost">0.28¢</span></i></span></li></ol></li><li class="kind" style="--b:0.0271;--a:0.0232"><span class="f" title="Thinking: 0.02¢ after the fixes, 0.03¢ before"><b>Thinking</b><i><span class="now-cost">0.02¢</span><span class="was-cost">0.03¢</span></i></span></li><li class="kind" style="--b:0.0336;--a:0.0336"><span class="f" title="Reply: 0.03¢ after the fixes, 0.03¢ before"><b>Reply</b><i><span class="now-cost">0.03¢</span><span class="was-cost">0.03¢</span></i></span></li></ol></li><li class="call" style="--b:0.9653;--a:0.6137"><span class="f" title="Call 2: 0.61¢ after the fixes, 0.97¢ before"><b>Call 2</b><i><span class="now-cost">0.61¢</span><span class="was-cost">0.97¢</span></i></span><ol><li class="kind" style="--b:0.5114;--a:0.3155"><span class="f" title="Input: 0.32¢ after the fixes, 0.51¢ before"><b>Input</b><i><span class="now-cost">0.32¢</span><span class="was-cost">0.51¢</span></i></span><ol><li class="part" style="--b:0.2840;--a:0.2810"><span class="f" title="Prompt again: 0.28¢ after the fixes, 0.28¢ before"><b>Prompt again</b><i><span class="now-cost">0.28¢</span><span class="was-cost">0.28¢</span></i></span></li><li class="part" style="--b:0.2274;--a:0.0345"><span class="f" title="Tool results: 0.03¢ after the fixes, 0.23¢ before"><b>Tool results</b><i><span class="now-cost">0.03¢</span><span class="was-cost">0.23¢</span></i></span></li></ol></li><li class="kind" style="--b:0.2804;--a:0.2300"><span class="f" title="Thinking: 0.23¢ after the fixes, 0.28¢ before"><b>Thinking</b><i><span class="now-cost">0.23¢</span><span class="was-cost">0.28¢</span></i></span></li><li class="kind" style="--b:0.1736;--a:0.0682"><span class="f" title="Reply: 0.07¢ after the fixes, 0.17¢ before"><b>Reply</b><i><span class="now-cost">0.07¢</span><span class="was-cost">0.17¢</span></i></span></li></ol></li><li class="call" style="--b:0.4206;--a:0.2469"><span class="f" title="Call 3: 0.25¢ after the fixes, 0.42¢ before"><b>Call 3</b><i><span class="now-cost">0.25¢</span><span class="was-cost">0.42¢</span></i></span><ol><li class="kind" style="--b:0.3188;--a:0.1425"><span class="f" title="Input: 0.14¢ after the fixes, 0.32¢ before"><b>Input</b><i><span class="now-cost">0.14¢</span><span class="was-cost">0.32¢</span></i></span><ol><li class="part" style="--b:0.1135;--a:0.1123"><span class="f" title="Prompt again: 0.11¢ after the fixes, 0.11¢ before"><b>Prompt again</b><i><span class="now-cost">0.11¢</span><span class="was-cost">0.11¢</span></i></span></li><li class="part" style="--b:0.2053;--a:0.0303"><span class="f" title="Tool results: 0.03¢ after the fixes, 0.21¢ before"><b>Tool results</b><i><span class="now-cost">0.03¢</span><span class="was-cost">0.21¢</span></i></span></li></ol></li><li class="kind" style="--b:0.0579;--a:0.0824"><span class="f" title="Thinking: 0.08¢ after the fixes, 0.06¢ before"><b>Thinking</b><i><span class="now-cost">0.08¢</span><span class="was-cost">0.06¢</span></i></span></li><li class="kind" style="--b:0.0440;--a:0.0220"><span class="f" title="Reply: 0.02¢ after the fixes, 0.04¢ before"><b>Reply</b><i><span class="now-cost">0.02¢</span><span class="was-cost">0.04¢</span></i></span></li></ol></li><li class="call" style="--b:0.4485;--a:0.2525"><span class="f" title="Call 4: 0.25¢ after the fixes, 0.45¢ before"><b>Call 4</b><i><span class="now-cost">0.25¢</span><span class="was-cost">0.45¢</span></i></span><ol><li class="kind" style="--b:0.2830;--a:0.0946"><span class="f" title="Input: 0.09¢ after the fixes, 0.28¢ before"><b>Input</b><i><span class="now-cost">0.09¢</span><span class="was-cost">0.28¢</span></i></span><ol><li class="part" style="--b:0.0708;--a:0.0700"><span class="f" title="Prompt again: 0.07¢ after the fixes, 0.07¢ before"><b>Prompt again</b><i><span class="now-cost">0.07¢</span><span class="was-cost">0.07¢</span></i></span></li><li class="part" style="--b:0.2122;--a:0.0246"><span class="f" title="Tool results: 0.02¢ after the fixes, 0.21¢ before"><b>Tool results</b><i><span class="now-cost">0.02¢</span><span class="was-cost">0.21¢</span></i></span></li></ol></li><li class="kind" style="--b:0.0958;--a:0.1317"><span class="f" title="Thinking: 0.13¢ after the fixes, 0.10¢ before"><b>Thinking</b><i><span class="now-cost">0.13¢</span><span class="was-cost">0.10¢</span></i></span></li><li class="kind" style="--b:0.0698;--a:0.0262"><span class="f" title="Reply: 0.03¢ after the fixes, 0.07¢ before"><b>Reply</b><i><span class="now-cost">0.03¢</span><span class="was-cost">0.07¢</span></i></span></li></ol></li></ol></li></ol><div class="cut"><p>This third bought nothing. Every ticket is still solved without it.</p></div></div><figcaption>This third bought nothing. Every ticket is still solved without it.</figcaption></figure><script>(() => {
+  const graph = document.getElementById("ticket");
+  const show = (before) => {
+    graph.classList.toggle("before", before);
+    for (const b of document.querySelectorAll("#hero-switch button")) b.setAttribute("aria-pressed", String((b.dataset.show === "before") === before));
+  };
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) { graph.classList.add("before"); setTimeout(show, 1100, false); }
+  addEventListener("DOMContentLoaded", () => {
+    const control = document.getElementById("hero-switch");
+    control.hidden = false;
+    control.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.show === "before"); });
+  });
+})();</script>
+  </div>
+</section>
+<div class="wrap under">
+  <p>Width is money. This is the average cost of 40 test tickets handled by a support agent on Gemini 4 Hydrogen, at list prices. <a href="case-study.html">How it was measured</a></p>
+  <div class="switch" id="hero-switch" role="group" aria-label="Show the cost" hidden>
+    <button type="button" aria-pressed="false" data-show="before">Before the fixes</button>
+    <button type="button" aria-pressed="true" data-show="after">After</button>
+  </div>
+</div>
+
+<section class="sec" id="leaks" aria-labelledby="leaks-title">
+  <div class="wrap">
+    <h2 id="leaks-title">Where LLM spend leaks</h2>
+    <p class="intro">Most bills carry the same few kinds of waste. None of them needs a weaker model to fix. The graphs show where each one sits in a <a href="sample-report.html">sample report</a>, made from the invented traffic of a helpdesk product.</p>
+    <ul class="leaks">
+      <li>
+        <h3>A prompt that changes on every call</h3>
         <div>
-          <h1 id="hero-title">Cut your AI burn, not your quality.</h1>
-          <p class="lede">Lowburn audits what your product spends on LLM APIs, finds the waste, and proves each fix on your own eval before it ships. Results are measured as cost per completed task, so a cheaper call that fails more never counts as a saving.</p>
-          <div class="actions">
-            <a class="button" href="#contact">Request a free cost snapshot</a>
-            <a href="case-study.html">Read the case study</a>
-          </div>
+          <p>A timestamp or request ID at the top of a prompt stops the provider from reusing it, so the same instructions are billed at full price thousands of times a day.</p>
+          <p class="fix"><strong>Fix:</strong> keep the instructions identical and put what changes after them.</p>
         </div>
-
-        <figure class="meter">
-          <div class="meter-head">
-            <p class="meter-big">−33%</p>
-            <p>cost per resolved support ticket, same model</p>
-          </div>
-          <div class="rows">
-            <div class="cost-row">
-              <span class="name">Before</span>
-              <div class="plot">
-                <div class="bar solid before" style="--t: 1" tabindex="0" role="img" aria-label="Before: $0.0218 per resolved ticket" data-tip="Before: $0.0218 per resolved ticket. Input $0.0140, reply $0.0032, thinking $0.0046."></div>
-                <span class="value">$0.0218</span>
-              </div>
-            </div>
-            <div class="cost-row shrink">
-              <span class="name">After</span>
-              <div class="plot">
-                <div class="bar solid after" style="--t: 0.666" tabindex="0" role="img" aria-label="After the free fixes: $0.0145 per resolved ticket" data-tip="After the free fixes: $0.0145 per resolved ticket. Input $0.0083, reply $0.0015, thinking $0.0047."></div>
-                <span class="value">$0.0145</span>
-              </div>
-            </div>
-          </div>
-          <figcaption class="meter-note small">120 of 120 test tickets still resolved correctly. Averages over 40 runs each on Gemini 4 Hydrogen, at list prices, December 2026. <a href="case-study.html">How it was measured</a></figcaption>
-        </figure>
-      </div>
-    </section>
-
-    <section id="leaks" class="band" aria-labelledby="leaks-title">
-      <div class="wrap">
-        <h2 id="leaks-title">Where LLM spend leaks</h2>
-        <p class="section-intro">Most bills carry the same few kinds of waste. None of them needs a weaker model to fix.</p>
-        <ul class="leaks">
-          <li class="leak">
-            <h3>A prompt that changes on every call</h3>
-            <p>A timestamp or request ID at the top of a prompt stops the provider from reusing it, so the same instructions are billed at full price thousands of times a day.</p>
-            <p class="fix"><strong>Fix:</strong> keep the instructions identical and put what changes after them.</p>
-          </li>
-          <li class="leak">
-            <h3>Tools that return the whole record</h3>
-            <p>An agent reads every field an internal API sends back: payment data, audit logs, tracking scans. In the case study, trimming tool results was most of a 40% cut in input tokens.</p>
-            <p class="fix"><strong>Fix:</strong> return only the fields the decision needs.</p>
-          </li>
-          <li class="leak">
-            <h3>Replies longer than anyone reads</h3>
-            <p>Output tokens cost five or more times as much as input on most current models. In the case study, a length limit halved the reply tokens, and every ticket was still resolved correctly.</p>
-            <p class="fix"><strong>Fix:</strong> ask for a length, then check the answers on the eval.</p>
-          </li>
-          <li class="leak">
-            <h3>Reasoning settings nobody measured</h3>
-            <p>More reasoning often costs more without helping, and less is not automatically cheaper: in the case study, lowering it saved nothing.</p>
-            <p class="fix"><strong>Fix:</strong> test each level on your own traffic, route by route.</p>
-          </li>
-          <li class="leak">
-            <h3>Offline work at full price</h3>
-            <p>Evals, backfills and nightly jobs pay the same per token as a live chat, even though nobody is waiting on them.</p>
-            <p class="fix"><strong>Fix:</strong> send them through a batch API at half the price.</p>
-          </li>
-          <li class="leak leak-cta blue">
-            <h3>Not sure which of these you have?</h3>
-            <p>A free snapshot from your usage export shows which leaks cost you the most, in dollars a month.</p>
-            <a class="button" href="#contact">Request a free snapshot</a>
-          </li>
-        </ul>
-      </div>
-    </section>
-
-    <section id="engagement" class="band tint" aria-labelledby="engagement-title">
-      <div class="wrap">
-        <h2 id="engagement-title">How an engagement works</h2>
-        <p class="section-intro">Each step is priced before it starts, and you can stop after any of them.</p>
-        <ol class="steps">
-          <li>
-            <h3>Cost snapshot</h3>
-            <p class="price free">Free</p>
-            <p class="price-note">No code access needed</p>
-            <p class="desc">Send a usage export from your provider, or 30 days of request logs. Within three business days you get a one-page profile: where the money goes and the largest likely savings, in dollars. <a href="sample-report.html">See a sample report</a> made from synthetic data.</p>
-          </li>
-          <li>
-            <h3>Audit</h3>
-            <p class="price">From $1,500</p>
-            <p class="price-note">Fixed price, one to two weeks</p>
-            <p class="desc">A token profile per feature or route, an eval set built from your real traffic, and a plan ranked by monthly savings. Changes that cannot affect quality come first.</p>
-          </li>
-          <li>
-            <h3>Implementation</h3>
-            <p class="price">From $3,000</p>
-            <p class="price-note">Or a share of measured savings</p>
-            <p class="desc">One change per pull request, each measured on the eval before and after. A change that lowers quality is dropped, however much it saves. <a href="sample-statement.html">See a sample savings statement</a> from the case study.</p>
-          </li>
-          <li>
-            <h3>Monitoring</h3>
-            <p class="price">From $750</p>
-            <p class="price-note">Per month</p>
-            <p class="desc">Cost per completed task tracked per route, new models and price changes tested against your eval, and budget overruns and regressions sent to your Slack or CI before they reach the bill.</p>
-          </li>
-        </ol>
-        <div class="guarantee">
-          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 7 9.5v12C7 32.6 14.3 41.6 24 45c9.7-3.4 17-12.4 17-23.5v-12L24 3Z" fill="#fdfbfd"/><path d="m15.5 24 6 6 11-12" fill="none" stroke="#154bce" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <p>If the audit finds less than three times its fee in yearly savings, the fee is refunded.</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="band" aria-label="How results are judged and how your data is handled">
-      <div class="wrap split">
-        <div id="rules">
-          <h2>How results are judged</h2>
-          <ul class="checks">
-            <li><span><strong>Cost per completed task, not per call.</strong> Spend on tasks that fail counts against a change, so a cheaper setup that breaks more often shows up as more expensive.</span></li>
-            <li><span><strong>Free fixes before tradeoffs.</strong> Caching, leaner inputs, shorter outputs and batching come first because they leave the model's work unchanged. Lower reasoning and smaller models come after, and only with eval evidence.</span></li>
-            <li><span><strong>Nothing ships without the eval.</strong> Every change is measured on the same test set as the baseline, one change at a time.</span></li>
-            <li><span><strong>No change is a valid result.</strong> If your setup is already lean, the audit says so.</span></li>
-          </ul>
-        </div>
-        <div id="data">
-          <h2>Your data</h2>
-          <ul class="checks">
-            <li><span><strong>Exports before access.</strong> The snapshot needs only usage reports or request logs. Prompts and code are read during the audit, and production access is never required.</span></li>
-            <li><span><strong>A mutual NDA first.</strong> Signed before any data changes hands.</span></li>
-            <li><span><strong>Kept for the engagement only.</strong> Your data is deleted when the work ends, with written confirmation.</span></li>
-            <li><span><strong>Claude, Gemini and OpenAI.</strong> Usage exports and logs from all three are supported, and other providers can be added from their price lists.</span></li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <section id="faq" class="band tint" aria-labelledby="faq-title">
-      <div class="wrap">
-        <h2 id="faq-title">Questions</h2>
-        <div class="faq">
-          <details>
-            <summary>Will our answers get worse?</summary>
-            <p>Not knowingly. Every change is measured on an eval built from your traffic, and one that lowers quality is dropped. In the case study, all of the savings came from changes that left the model and its settings alone.</p>
-          </details>
-          <details>
-            <summary>How big does our bill need to be?</summary>
-            <p>Teams spending $3,000 to $50,000 a month on LLM APIs get the most out of an audit. Below that, the savings rarely cover the fee; above it, the work is the same and simply pays back faster.</p>
-          </details>
-          <details>
-            <summary>What do you need from us?</summary>
-            <p>For the snapshot, a usage export or request logs. For the audit, read access to the prompts and the code that calls the model, and an hour with an engineer who knows it.</p>
-          </details>
-          <details>
-            <summary>What if the audit finds nothing worth doing?</summary>
-            <p>Then you get that answer in writing, and if the savings found are under three times the fee, the fee back.</p>
-          </details>
-          <details>
-            <summary>Can we see how the measurement works?</summary>
-            <p>Yes. The case study's agent, eval and cost tools are open source, so you can run the same measurement yourself.</p>
-          </details>
-        </div>
-      </div>
-    </section>
-
-    <section id="contact" class="contact dark" aria-labelledby="contact-title">
-      <div class="wrap contact-grid">
+        <div class="spot"><div class="mini" role="img" aria-label="In the sample: the nightly digest&#x27;s prompt, which starts with a new date each time, $21.80 a month, 7% of spend."><ol><li class="total" style="width:100%"><i></i><ol><li class="route" style="width:49.545%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:79.314%"><i></i></li><li class="part" style="width:2.386%"><i></i></li><li class="part" style="width:17.921%"><i></i></li></ol></li></ol></li><li class="route" style="width:27.365%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:85.711%"><i></i></li><li class="part" style="width:2.903%"><i></i></li><li class="part" style="width:9.189%"><i></i></li></ol></li></ol></li><li class="route" style="width:9.75%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:71.547%"><i></i></li><li class="part" style="width:22.154%"><i></i></li></ol></li></ol></li><li class="route" style="width:8.985%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part on" style="width:72.868%"><i></i></li><li class="part" style="width:27.132%"><i></i></li></ol></li></ol></li><li class="route" style="width:4.356%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:89.027%"><i></i></li></ol></li></ol></li></ol></li></ol></div>In the sample: the nightly digest&#x27;s prompt, which starts with a new date each time, $21.80 a month, 7% of spend.</div>
+      </li>
+      <li>
+        <h3>Tools that return the whole record</h3>
         <div>
-          <h2 id="contact-title">Start with a free snapshot</h2>
-          <p class="lede">Email a usage export, or just a line about what you run and what it costs. You will get a reply within one business day.</p>
-          <div class="actions">
-            <a class="button" href="mailto:thekhang2004@gmail.com?subject=Cost%20snapshot">Email for a snapshot</a>
-            <a href="case-study.html">Read the case study first</a>
-          </div>
-          <p class="address small muted">Or copy the address: <span class="addr">thekhang2004@gmail.com</span></p>
+          <p>An agent reads every field an internal API sends back: payment data, audit logs, tracking scans. Then it reads them again on every later call. In the case study, trimming tool results was most of a 40% cut in input tokens.</p>
+          <p class="fix"><strong>Fix:</strong> return only the fields the decision needs.</p>
         </div>
-        <div class="panel blue">
-          <h3>What the snapshot shows</h3>
-          <ul class="checks">
-            <li><span>Spend by model and by feature, from your own export</span></li>
-            <li><span>Cost per completed task, where your logs record outcomes</span></li>
-            <li><span>The largest likely savings, ranked in dollars a month</span></li>
-            <li><span>Which are free fixes and which need an eval first</span></li>
-          </ul>
-          <p class="small panel-link"><a href="sample-report.html">See a sample report</a>, made from synthetic data</p>
+        <div class="spot"><div class="mini" role="img" aria-label="In the sample: everything the support agent reads, $135 a month, 41% of spend."><ol><li class="total" style="width:100%"><i></i><ol><li class="route" style="width:49.545%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part on" style="width:79.314%"><i></i></li><li class="part on" style="width:2.386%"><i></i></li><li class="part" style="width:17.921%"><i></i></li></ol></li></ol></li><li class="route" style="width:27.365%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:85.711%"><i></i></li><li class="part" style="width:2.903%"><i></i></li><li class="part" style="width:9.189%"><i></i></li></ol></li></ol></li><li class="route" style="width:9.75%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:71.547%"><i></i></li><li class="part" style="width:22.154%"><i></i></li></ol></li></ol></li><li class="route" style="width:8.985%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:72.868%"><i></i></li><li class="part" style="width:27.132%"><i></i></li></ol></li></ol></li><li class="route" style="width:4.356%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:89.027%"><i></i></li></ol></li></ol></li></ol></li></ol></div>In the sample: everything the support agent reads, $135 a month, 41% of spend.</div>
+      </li>
+      <li>
+        <h3>Replies longer than anyone reads</h3>
+        <div>
+          <p>Output tokens cost five or more times as much as input on most current models. In the case study, a length limit halved the reply tokens, and every ticket was still resolved correctly.</p>
+          <p class="fix"><strong>Fix:</strong> ask for a length, then check the answers on the eval.</p>
         </div>
+        <div class="spot"><div class="mini" role="img" aria-label="In the sample: written replies, on every route, $47.73 a month, 14% of spend."><ol><li class="total" style="width:100%"><i></i><ol><li class="route" style="width:49.545%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:79.314%"><i></i></li><li class="part" style="width:2.386%"><i></i></li><li class="part on" style="width:17.921%"><i></i></li></ol></li></ol></li><li class="route" style="width:27.365%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:85.711%"><i></i></li><li class="part" style="width:2.903%"><i></i></li><li class="part" style="width:9.189%"><i></i></li></ol></li></ol></li><li class="route" style="width:9.75%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:71.547%"><i></i></li><li class="part on" style="width:22.154%"><i></i></li></ol></li></ol></li><li class="route" style="width:8.985%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:72.868%"><i></i></li><li class="part on" style="width:27.132%"><i></i></li></ol></li></ol></li><li class="route" style="width:4.356%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:89.027%"><i></i></li></ol></li></ol></li></ol></li></ol></div>In the sample: written replies, on every route, $47.73 a month, 14% of spend.</div>
+      </li>
+      <li>
+        <h3>Reasoning settings nobody measured</h3>
+        <div>
+          <p>More reasoning often costs more without helping, and less is not automatically cheaper: in the case study, lowering it saved nothing.</p>
+          <p class="fix"><strong>Fix:</strong> test each level on your own traffic, route by route.</p>
+        </div>
+        <div class="spot"><div class="mini" role="img" aria-label="In the sample: reasoning in document questions, $8.37 a month, 3% of spend."><ol><li class="total" style="width:100%"><i></i><ol><li class="route" style="width:49.545%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:79.314%"><i></i></li><li class="part" style="width:2.386%"><i></i></li><li class="part" style="width:17.921%"><i></i></li></ol></li></ol></li><li class="route" style="width:27.365%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:85.711%"><i></i></li><li class="part" style="width:2.903%"><i></i></li><li class="part on" style="width:9.189%"><i></i></li></ol></li></ol></li><li class="route" style="width:9.75%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:71.547%"><i></i></li><li class="part" style="width:22.154%"><i></i></li></ol></li></ol></li><li class="route" style="width:8.985%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:72.868%"><i></i></li><li class="part" style="width:27.132%"><i></i></li></ol></li></ol></li><li class="route" style="width:4.356%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:89.027%"><i></i></li></ol></li></ol></li></ol></li></ol></div>In the sample: reasoning in document questions, $8.37 a month, 3% of spend.</div>
+      </li>
+      <li>
+        <h3>Offline work at full price</h3>
+        <div>
+          <p>Evals, backfills and nightly jobs pay the same per token as a live chat, even though nobody is waiting on them.</p>
+          <p class="fix"><strong>Fix:</strong> send them through a batch API at half the price.</p>
+        </div>
+        <div class="spot"><div class="mini" role="img" aria-label="In the sample: the nightly digest, read by nobody until morning, $29.92 a month, 9% of spend."><ol><li class="total" style="width:100%"><i></i><ol><li class="route" style="width:49.545%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:79.314%"><i></i></li><li class="part" style="width:2.386%"><i></i></li><li class="part" style="width:17.921%"><i></i></li></ol></li></ol></li><li class="route" style="width:27.365%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:85.711%"><i></i></li><li class="part" style="width:2.903%"><i></i></li><li class="part" style="width:9.189%"><i></i></li></ol></li></ol></li><li class="route" style="width:9.75%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:71.547%"><i></i></li><li class="part" style="width:22.154%"><i></i></li></ol></li></ol></li><li class="route on" style="width:8.985%"><i></i><ol><li class="model on" style="width:100%"><i></i><ol><li class="part on" style="width:72.868%"><i></i></li><li class="part on" style="width:27.132%"><i></i></li></ol></li></ol></li><li class="route" style="width:4.356%"><i></i><ol><li class="model" style="width:100%"><i></i><ol><li class="part" style="width:89.027%"><i></i></li></ol></li></ol></li></ol></li></ol></div>In the sample: the nightly digest, read by nobody until morning, $29.92 a month, 9% of spend.</div>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="blue" aria-labelledby="try-title">
+  <div class="wrap split">
+    <h2 id="try-title">Find yours in the next minute</h2>
+    <div>
+      <p class="lede">The profiler behind our audits also runs on this site, inside your browser tab. Drop in a usage export or a request log and read your own report. Your file is never uploaded, and there is no account.</p>
+      <div class="actions"><a class="button" href="profile.html">Profile your log now</a></div>
+      <p class="reads">It reads exports and logs from Claude, OpenAI, Gemini, OpenRouter, LiteLLM, Langfuse and OpenTelemetry, and any JSON Lines or CSV file with token counts.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="proof" aria-labelledby="proof-title">
+  <div class="wrap">
+    <h2 id="proof-title">A saving has to beat the noise</h2>
+    <p class="intro">Two weeks of traffic differ on their own, so a lower average proves nothing by itself. A change counts as a saving only when its whole 95% interval is below zero. Both of these are from the case study.</p>
+    <figure class="ranges"><ol><li><div><h3>Three free fixes</h3><p class="said">The whole interval is below zero, so this is a saving.</p></div><div class="range" role="img" aria-label="Three free fixes: −33%, 95% interval −38% to −27%"><span class="zero" style="left:73.53%"></span><span class="band-bar" style="left:17.65%;width:16.18%"></span><span class="point" style="left:25.00%"></span><span class="is" style="left:25.00%">−33%</span><span class="end low" style="left:17.65%">−38%</span><span class="end" style="left:33.82%">−27%</span></div></li><li><div><h3>Lower reasoning effort</h3><p class="said">It may have saved a little or cost more, so it is not one.</p></div><div class="range flat" role="img" aria-label="Lower reasoning effort: +1%, 95% interval −7% to +9%"><span class="zero" style="left:73.53%"></span><span class="band-bar" style="left:63.24%;width:23.53%"></span><span class="point" style="left:75.00%"></span><span class="is" style="left:75.00%">+1%</span><span class="end low" style="left:63.24%">−7%</span><span class="end" style="left:86.76%">+9%</span></div></li></ol><div class="scale" aria-hidden="true"><span style="left:14.71%">−40%</span><span class="fine" style="left:29.41%">−30%</span><span style="left:44.12%">−20%</span><span class="fine" style="left:58.82%">−10%</span><span style="left:73.53%">No change</span><span class="fine" style="left:88.24%">+10%</span></div></figure>
+    <dl class="rules">
+      <div><dt>Cost per completed task, not per call</dt><dd>Spend on tasks that fail counts against a change, so a cheaper setup that breaks more often shows up as more expensive.</dd></div>
+      <div><dt>Free fixes before tradeoffs</dt><dd>Caching, leaner inputs, shorter outputs and batching come first because they leave the model's work unchanged. Lower reasoning and smaller models come after, and only with eval evidence.</dd></div>
+      <div><dt>Nothing ships without the eval</dt><dd>Every change is measured on the same test set as the baseline, one change at a time.</dd></div>
+      <div><dt>No change is a valid result</dt><dd>If your setup is already lean, the audit says so.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="sec" id="services" aria-labelledby="services-title">
+  <div class="wrap">
+    <h2 id="services-title">How an engagement works</h2>
+    <p class="intro">Each step is priced before it starts, and you can stop after any of them.</p>
+    <ol class="steps">
+      <li>
+        <h3>Cost snapshot</h3>
+        <p class="price">Free <span>No code access needed</span></p>
+        <p>Send a usage export from your provider, or 30 days of request logs. Within three business days you get a profile of where the money goes and the largest likely savings, in dollars. <a href="sample-report.html">See a sample report</a> made from synthetic data.</p>
+      </li>
+      <li>
+        <h3>Audit</h3>
+        <p class="price">From $1,500 <span>Fixed price, one to two weeks</span></p>
+        <p>A token profile per feature or route, an eval set built from your real traffic, and a plan ranked by monthly savings. Changes that cannot affect quality come first.</p>
+      </li>
+      <li>
+        <h3>Implementation</h3>
+        <p class="price">From $3,000 <span>Or a share of measured savings</span></p>
+        <p>One change per pull request, each measured on the eval before and after. A change that lowers quality is dropped, however much it saves. <a href="sample-statement.html">See a sample savings statement</a> from the case study.</p>
+      </li>
+      <li>
+        <h3>Monitoring</h3>
+        <p class="price">From $750 <span>Per month</span></p>
+        <p>Cost per completed task tracked per route, new models and price changes tested against your eval, and budget overruns and regressions sent to your Slack or CI before they reach the bill.</p>
+      </li>
+    </ol>
+    <p class="promise">If the audit finds less than three times its fee in yearly savings, the fee is refunded.</p>
+  </div>
+</section>
+
+<section class="sec tight" aria-label="Your data, and common questions">
+  <div class="wrap pair">
+    <div id="data">
+      <h2>Your data</h2>
+      <dl class="plain">
+        <div><dt>Exports before access</dt><dd>The snapshot needs only usage reports or request logs. Prompts and code are read during the audit, and production access is never required.</dd></div>
+        <div><dt>A mutual NDA first</dt><dd>Signed before any data changes hands.</dd></div>
+        <div><dt>Kept for the engagement only</dt><dd>Your data is deleted when the work ends, with written confirmation.</dd></div>
+        <div><dt>Claude, Gemini and OpenAI</dt><dd>Usage exports and logs from all three are supported, and other providers can be added from their price lists.</dd></div>
+      </dl>
+    </div>
+    <div id="faq">
+      <h2>Questions</h2>
+      <div class="faq">
+        <details>
+          <summary>Will our answers get worse?</summary>
+          <p>Not knowingly. Every change is measured on an eval built from your traffic, and one that lowers quality is dropped. In the case study, all of the savings came from changes that left the model and its settings alone.</p>
+        </details>
+        <details>
+          <summary>How big does our bill need to be?</summary>
+          <p>Teams spending $3,000 to $50,000 a month on LLM APIs get the most out of an audit. Below that, the savings rarely cover the fee, and the free profiler on this site may be all you need. Above it, the work is the same and simply pays back faster.</p>
+        </details>
+        <details>
+          <summary>What do you need from us?</summary>
+          <p>For the snapshot, a usage export or request logs. For the audit, read access to the prompts and the code that calls the model, and an hour with an engineer who knows it.</p>
+        </details>
+        <details>
+          <summary>What if the audit finds nothing worth doing?</summary>
+          <p>Then you get that answer in writing, and if the savings found are under three times the fee, the fee back.</p>
+        </details>
+        <details>
+          <summary>Can we see how the measurement works?</summary>
+          <p>Yes. The case study's agent, eval and cost tools are open source, so you can run the same measurement yourself. You can also <a href="profile.html#sample-compare">put the case study's own logs through the profiler</a>.</p>
+        </details>
       </div>
-    </section>
+    </div>
+  </div>
+</section>
+
+<section class="contact" id="contact" aria-labelledby="contact-title">
+  <div class="wrap split">
+    <div>
+      <h2 id="contact-title">Start with a free snapshot</h2>
+      <p class="lede">Email a usage export, or just a line about what you run and what it costs. You will get a reply within one business day.</p>
+      <div class="actions">
+        <a class="button" href="mailto:thekhang2004@gmail.com?subject=Cost%20snapshot">Email for a snapshot</a>
+        <a href="case-study.html">Read the case study first</a>
+      </div>
+      <p class="address">Or copy the address: <span>thekhang2004@gmail.com</span></p>
+    </div>
+    <div>
+      <h3>What the snapshot shows</h3>
+      <ul>
+        <li>Spend by model and by feature, from your own export</li>
+        <li>Cost per completed task, where your logs record outcomes</li>
+        <li>The largest likely savings, ranked in dollars a month</li>
+        <li>Which are free fixes and which need an eval first</li>
+      </ul>
+    </div>
+  </div>
+</section>
   </main>
-
-  <footer class="site-foot dark">
+  <footer class="site-foot">
     <div class="wrap">
       <p>© 2026 Lowburn</p>
       <nav aria-label="Footer">
+        <a href="profile.html">Profile a log</a>
         <a href="case-study.html">Case study</a>
         <a href="sample-report.html">Sample report</a>
+        <a href="sample-statement.html">Sample statement</a>
         <a href="guides/index.html">Guides</a>
         <a href="https://github.com/khangnguyenthe18/lowburn">Source on GitHub</a>
-        <a href="#contact">Contact</a>
       </nav>
     </div>
   </footer>
-
-  <script src="chart.js" defer></script>
 </body>
 </html>

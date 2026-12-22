@@ -1,0 +1,45 @@
+title: Cost per completed task: the number to cut | Lowburn
+description: Why price per call and price per token mislead when you cut LLM costs, how to compute cost per completed task, and what to log to get it.
+og_title: Cost per completed task: the number to cut
+og_description: Why price per call and price per token mislead when you cut LLM costs, how to compute cost per completed task, and what to log to get it.
+type: article
+schema: Article
+headline: Cost per completed task: the number to cut
+---
+<article aria-labelledby="g-title">
+  <div class="cover">
+    <div class="wrap">
+      <h1 id="g-title">Cost per completed task: the number to cut</h1>
+      <p class="lede">Cheaper calls are not a saving if more tasks fail. Divide everything you spent by the tasks that actually succeeded, and most bad cost cuts show up at once.</p>
+      <p class="base">A short guide. The example numbers come from the case study, measured in December 2026.</p>
+    </div>
+  </div>
+  <div class="wrap article prose">
+<h2>The definition</h2>
+<p>Cost per completed task is every dollar spent on a workload in a period, failed and abandoned attempts included, divided by the number of tasks that succeeded in that period.</p>
+<pre class="wraps"><code>cost per completed task = spend on all tasks / tasks that succeeded</code></pre>
+<p>A task is whatever your users came for: a resolved ticket, an answered question, an extracted invoice. It may take one model call or forty.</p>
+
+<h2>Why the price of a call misleads</h2>
+<p>Most cost cuts change more than the price of a call. A smaller model, a lower reasoning setting or a shorter prompt can each make tasks fail more often, take more turns or trigger more retries. Price per call and price per token see none of that.</p>
+<p>An illustration, not a measurement: a workload spends $100 on 1,000 tasks and 900 succeed, so a completed task costs $0.111. A change cuts spend per task by 10%, but success falls to 800. Now $90 buys 800 completed tasks, at $0.1125 each: slightly more than before, although every call got cheaper.</p>
+<p>It works the other way too. A change that costs more per call can be cheaper per completed task if fewer tasks fail.</p>
+
+<h2>What it showed in the case study</h2>
+<p>In the <a href="../case-study.html">case study</a>, a support agent on Gemini 4 Hydrogen ran 20 tickets twice in each configuration, and a script graded every answer. The baseline cost $0.0218 per completed ticket. Three fixes that leave the model alone brought it to $0.0145, 33% less, and all 40 runs still resolved correctly.</p>
+<p>Nothing failed in either configuration, so cost per task and cost per completed task came out the same. That is the result you want. The metric is there for the change where the two drift apart.</p>
+
+<h2>What to log</h2>
+<ul>
+  <li>A task id on every call, so calls group into tasks. A trace id or a session id works.</li>
+  <li>The outcome of each task once it is known: a grader's verdict, a ticket closed without being reopened, a user's thumbs up.</li>
+  <li>The usage block the provider returns with each call: input, cached and output tokens.</li>
+</ul>
+<p>With those three, the open-source <code>cost-profiler</code> prints cost per completed task, and its <code>compare</code> command puts a 95% interval on the change between a baseline period and the period after a fix. Without outcomes it falls back to cost per request and says so.</p>
+<pre><code>cost-profiler compare --before baseline.jsonl --after fixed.jsonl</code></pre>
+
+<h2>Why the interval matters</h2>
+<p>Two weeks of traffic differ on their own, and two averages can show a saving by chance. <code>compare</code> calls a change a saving only when the whole 95% interval is below zero, and it never calls it a saving if task success fell by more than the noise.</p>
+    <p class="next">Next: <a href="lower-reasoning-effort.html">Lower reasoning effort did not lower our cost</a></p>
+  </div>
+</article>

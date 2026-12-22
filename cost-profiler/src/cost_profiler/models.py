@@ -47,6 +47,9 @@ class UsageRecord(BaseModel):
     fast: bool = False
     us_only: bool = False
     priority_tier: bool = False
+    # OpenAI processing tier other than Standard and Batch (flex, priority, ultrafast, scale), whose
+    # rates the price table does not have: the row is priced at Standard and the report says so.
+    tier: str | None = None
     # True when the record is one request; enables per-request (long-context) pricing.
     per_request: bool = False
 

@@ -1,11 +1,12 @@
 """Command line.
 
-  cost-profiler report FILE [FILE ...] [--html]            where the money goes, what to fix
+  cost-profiler report FILE [FILE ...] [--html | --folded]   where the money goes, what to fix
   cost-profiler compare --before FILE ... --after FILE ...  savings statement for a change
   cost-profiler baseline FILE [FILE ...] -o baseline.json    lock a reference period
   cost-profiler check FILE ... [--baseline B] [--config C]   budgets, regressions, spikes (exit 1 on alert)
 
-report, baseline and check take --since/--until DATE or --last DAYS to read part of a log.
+FILE is a log or export, a folder of them, or a pattern like "logs/*.jsonl"; .gz files are read as
+they are. report, baseline and check take --since/--until DATE or --last DAYS to read part of a log.
 check --notify slack|webhook posts the result; the URLs come from COST_PROFILER_SLACK_WEBHOOK
 and COST_PROFILER_WEBHOOK_URL. Exit status: 0 ok, 1 alerts at --fail-on, 2 bad input,
 3 the check ran but a notification could not be delivered.
@@ -18,17 +19,20 @@ import os
 import sys
 from datetime import date
 from pathlib import Path
+from typing import NamedTuple
 
 from .adapters import FORMATS, load_file
-from .analyze import Profile, build_profile, by_label
+from .adapters.reading import expand_paths
+from .analyze import Profile, Stats, build_profile, by_label
 from .baseline import render_baseline
-from .compare import compare
+from .compare import Comparison, compare
 from .compare_html import render_compare_html
 from .compare_report import render_compare_json, render_compare_markdown
-from .findings import Assumptions, find_opportunities
+from .findings import Assumptions, Finding, find_opportunities
 from .csv_export import write_csvs
+from .flame import folded, spend_by_part
 from .html_report import render_html
-from .margins import DEFAULT_MAX_COST_SHARE, customer_margins, load_revenue
+from .margins import DEFAULT_MAX_COST_SHARE, MarginSummary, customer_margins, load_revenue
 from .models import InputError, UsageRecord
 from .monitor import (
     CRITICAL,
@@ -50,7 +54,8 @@ from .window import Window, apply_window, make_window
 NOTIFY_FAILED = 3
 
 
-def _common(parser: argparse.ArgumentParser, title: str, html: bool = False) -> None:
+def _common(parser: argparse.ArgumentParser, title: str, html: bool = False) -> argparse._MutuallyExclusiveGroup:
+    """The options every report takes. Returns the group of output formats, for a command that has more."""
     parser.add_argument("--format", choices=FORMATS, default="auto",
                         help="input format for every file (default: detect per file)")
     parser.add_argument("--pricing", type=Path, help="JSON price table merged over the bundled one")
@@ -61,6 +66,7 @@ def _common(parser: argparse.ArgumentParser, title: str, html: bool = False) -> 
         output.add_argument("--html", action="store_true",
                             help="emit one self-contained HTML page with charts instead of Markdown")
     parser.add_argument("-o", "--output", type=Path, help="write to this file instead of stdout")
+    return output
 
 
 def _window_options(parser: argparse.ArgumentParser) -> None:
@@ -70,7 +76,7 @@ def _window_options(parser: argparse.ArgumentParser) -> None:
                         help="only the last DAYS days, ending on the newest record's day")
 
 
-def _parser() -> argparse.ArgumentParser:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cost-profiler", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -89,7 +95,9 @@ def _parser() -> argparse.ArgumentParser:
     report.add_argument("--group-by", action="append", default=[], metavar="LABEL",
                         help="add a spend breakdown by this label (feature, team, env ...); repeatable")
     _window_options(report)
-    _common(report, "LLM cost profile", html=True)
+    _common(report, "LLM cost profile", html=True).add_argument(
+        "--folded", action="store_true",
+        help="emit the spend as folded stacks (route;model;token type, in millionths of a dollar) for flame graph tools")
 
     comp = sub.add_parser("compare", help="compare a baseline period with a period after changes")
     comp.add_argument("--before", nargs="+", type=Path, required=True, help="baseline period files")
@@ -131,21 +139,28 @@ def _window(args: argparse.Namespace) -> Window:
     return make_window(getattr(args, "since", None), getattr(args, "until", None), getattr(args, "last", None))
 
 
-def _load(paths: list[Path], fmt: str, window: Window | None = None) -> list[UsageRecord]:
+def _load(paths: list[Path], fmt: str, window: Window | None = None) -> tuple[list[UsageRecord], list[str]]:
+    """The usage rows of every file, and what was left out while reading them (also printed)."""
     records: list[UsageRecord] = []
-    for path in paths:
-        records.extend(load_file(path, fmt))
+    notes: list[str] = []
+    for path in expand_paths(paths):
+        records.extend(load_file(path, fmt, notes))
     if not records:
         raise InputError("no usage rows found in the input files")
     if window is not None and window.active:
         records, undated = apply_window(records, window)
         if undated:
-            print(f"left out {undated:,} rows with no time: they cannot be placed in the window", file=sys.stderr)
-    return records
+            notes.append(f"left out {undated:,} rows with no time: they cannot be placed in the window.")
+    for note in notes:
+        print(f"note: {note}", file=sys.stderr)
+    return records, notes
 
 
 def _profile(paths: list[Path], fmt: str, table: PriceTable, window: Window | None = None) -> Profile:
-    return build_profile(_load(paths, fmt, window), table)
+    records, notes = _load(paths, fmt, window)
+    profile = build_profile(records, table)
+    profile.notes = notes + profile.notes
+    return profile
 
 
 def _reprice_pairs(values: list[str]) -> dict[str, str]:
@@ -158,7 +173,16 @@ def _reprice_pairs(values: list[str]) -> dict[str, str]:
     return pairs
 
 
-def run_report(args: argparse.Namespace) -> str:
+class ReportParts(NamedTuple):
+    """What a report is made of, in any format."""
+
+    profile: Profile
+    findings: list[Finding]
+    margins: MarginSummary | None
+    groups: dict[str, dict[str, Stats]]
+
+
+def read_report(args: argparse.Namespace) -> ReportParts:
     if not 0 < args.target_cache_hit < 1:
         raise InputError("--target-cache-hit must be between 0 and 1")
     assumptions = Assumptions(target_cache_hit=args.target_cache_hit,
@@ -171,7 +195,11 @@ def run_report(args: argparse.Namespace) -> str:
     margins = customer_margins(profile, revenue, args.max_cost_share) if revenue is not None else None
     if revenue is not None and margins is None:
         raise InputError("--revenue needs customer ids in the usage data (customer, user_id, end_user, ...)")
-    groups = {key: by_label(profile, key) for key in dict.fromkeys(args.group_by)}
+    return ReportParts(profile, findings, margins, {key: by_label(profile, key) for key in dict.fromkeys(args.group_by)})
+
+
+def run_report(args: argparse.Namespace) -> str:
+    profile, findings, margins, groups = read_report(args)
     if args.csv_dir:
         for path in write_csvs(args.csv_dir, profile, findings, margins, groups):
             print(f"wrote {path}", file=sys.stderr)
@@ -179,13 +207,28 @@ def run_report(args: argparse.Namespace) -> str:
         return render_json(profile, findings, margins, groups)
     if args.html:
         return render_html(profile, findings, title=args.title, margins=margins, groups=groups)
+    if args.folded:
+        return folded(spend_by_part(profile.priced))
     return render_markdown(profile, findings, title=args.title, margins=margins, groups=groups)
 
 
-def run_compare(args: argparse.Namespace) -> str:
+def _period_notes(before: Profile, after: Profile) -> list[str]:
+    """What each period's report would note about its data, said once when it holds for both."""
+    shared = [note for note in before.notes if note in after.notes]
+    return [*shared, *(f"Before: {note}" for note in before.notes if note not in shared),
+            *(f"After: {note}" for note in after.notes if note not in shared)]
+
+
+def read_comparison(args: argparse.Namespace) -> Comparison:
     table = load_price_table(args.pricing)
-    result = compare(_profile(args.before, args.format, table),
-                     _profile(args.after, args.format, table))
+    before, after = (_profile(paths, args.format, table) for paths in (args.before, args.after))
+    result = compare(before, after)
+    result.notes += _period_notes(before, after)
+    return result
+
+
+def run_compare(args: argparse.Namespace) -> str:
+    result = read_comparison(args)
     if args.json:
         return render_compare_json(result)
     if args.html:
@@ -194,8 +237,9 @@ def run_compare(args: argparse.Namespace) -> str:
 
 
 def run_baseline(args: argparse.Namespace) -> str:
-    records = _load(args.files, args.format, _window(args))
-    return render_baseline(records, [path.name for path in args.files], label=args.label)
+    files = expand_paths(args.files)
+    records, _ = _load(files, args.format, _window(args))
+    return render_baseline(records, [path.name for path in files], label=args.label)
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -254,7 +298,7 @@ COMMANDS = {"report": run_report, "compare": run_compare, "baseline": run_baseli
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    args = build_parser().parse_args(argv)
     try:
         result = COMMANDS[args.command](args)
     except InputError as exc:

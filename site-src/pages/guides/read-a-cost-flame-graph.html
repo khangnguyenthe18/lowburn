@@ -1,0 +1,42 @@
+title: How to read an LLM cost flame graph | Lowburn
+description: One picture of a whole LLM bill: which feature spent it, on which model, and on which kind of token. Five shapes that give most leaks away.
+og_title: How to read an LLM cost flame graph
+og_description: One picture of a whole LLM bill: which feature spent it, on which model, and on which kind of token. Five shapes that give most leaks away.
+type: article
+schema: Article
+headline: How to read an LLM cost flame graph
+---
+<article aria-labelledby="g-title">
+  <div class="cover">
+    <div class="wrap">
+      <h1 id="g-title">How to read an LLM cost flame graph</h1>
+      <p class="lede">Programmers use flame graphs to see where a program spends its time. The same picture shows where a product spends its LLM money, and a few shapes in it give most leaks away.</p>
+      {{guide_graph}}
+    </div>
+  </div>
+  <div class="wrap article prose">
+    <p>This one is two weeks of an invented helpdesk product, from our <a href="../sample-report.html">sample report</a>. Point at a frame with a mouse for its exact cost and share.</p>
+
+    <h2>Width is money</h2>
+    <p>The base is everything that was spent. On it stand the routes, which are the features of the product. On each route stand the models it calls, and at the top is what the tokens were: input, cache writes, cache reads, reasoning, output. A frame is as wide as its cost. The costliest routes and models stand on the left, while the token types keep one order, from what went in to what came out. The color only says which row a frame is in.</p>
+    <p>So read from the top. The widest frame there is the largest single thing you pay for, and what lies under it says which model and which feature to open.</p>
+
+    <h2>Five shapes to look for</h2>
+    <dl class="plain">
+      <div><dt>Wide input, hardly any cache reads</dt><dd>The same instructions are paid for in full on every call. Look at how the prompt starts: one line that changes, such as a time or a request ID, is enough to stop reuse. Then check that prompts are long enough for your model to cache at all.</dd></div>
+      <div><dt>Cache writes much wider than cache reads</dt><dd>Prompts are stored for reuse, at extra cost on most models, and then not reused. In the graph above that is {{guide_writes}}. Cache only what is sent again, for as long as it keeps coming back.</dd></div>
+      <div><dt>Reasoning wider than output</dt><dd>The model thinks for longer than it writes. That can be worth its price. Test a lower level on an eval, and <a href="lower-reasoning-effort.html">do not assume it is cheaper</a>.</dd></div>
+      <div><dt>A whole route that nobody waits for</dt><dd>Nightly jobs, evals and backfills can go through a batch API at half the price. The route's full width is what you would be halving.</dd></div>
+      <div><dt>The dearest model under a simple task</dt><dd>Sorting tickets into five categories rarely needs the model that writes the answers. Try the next model down on an eval before moving the route.</dd></div>
+    </dl>
+
+    <h2>What it leaves out</h2>
+    <p>A flame graph shows neither time nor results. A task that failed is as wide as one that worked, and a sudden spike is spread over the whole period. Read it beside spend per day and <a href="cost-per-completed-task.html">cost per completed task</a>.</p>
+
+    <h2>Make one from your own log</h2>
+    <p>The <a href="../profile.html">profiler on this site</a> draws it from a usage export or a request log, inside your browser. The open-source command line writes the same report, or the plain stacks that flame graph tools such as speedscope and flamegraph.pl read:</p>
+    <pre><code>cost-profiler report requests.jsonl --html -o report.html
+cost-profiler report requests.jsonl --folded -o spend.folded</code></pre>
+    <p class="next">Next: <a href="cost-per-completed-task.html">Cost per completed task: the number to cut</a></p>
+  </div>
+</article>

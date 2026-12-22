@@ -54,6 +54,8 @@ def _units(c: Comparison, unit: UnitCost) -> str:
 
 def signed_usd(value: float) -> str:
     text = _usd(abs(value))
+    if text == _usd(0):
+        return "$0"
     return f"-{text}" if value < 0 else f"+{text}"
 
 
@@ -207,6 +209,7 @@ def render_compare_json(c: Comparison) -> str:
         "after": _unit_dict(c.after),
         "change": c.change,
         "interval_95": None if c.low is None else [c.low, c.high],
+        "paired_tasks": c.paired_tasks,
         "verdict": c.verdict,
         "quality": {
             "success_rate_before": c.quality.before,

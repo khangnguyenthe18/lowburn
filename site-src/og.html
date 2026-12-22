@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- The picture that links to the site show (site/og.png, 1200 by 630). README.md has the command that makes it.
+     The widths are the case study's: one ticket cost 2.18 cents before the fixes and 1.45 after. -->
+<html lang="en"><head><meta charset="utf-8"><title>Lowburn</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;display=block">
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { width: 1200px; height: 630px; background: #0a070a; color: #fdfbfd; font-family: Archivo, "Segoe UI", sans-serif; position: relative; overflow: hidden; }
+.brand { position: absolute; left: 60px; top: 48px; display: flex; align-items: center; gap: 14px; font-weight: 800; font-stretch: 125%; font-size: 30px; letter-spacing: -0.02em; }
+.brand svg { width: 36px; }
+h1 { position: absolute; left: 58px; top: 124px; font-weight: 800; font-stretch: 125%; font-size: 94px; line-height: 0.97; letter-spacing: -0.04em; }
+.graph { position: absolute; left: 60px; right: 60px; bottom: 40px; display: flex; align-items: flex-end; }
+.now { width: 66.6%; }
+.row { display: flex; height: 57px; }
+.row i { background: var(--c); border: solid #0a070a; border-width: 0 3px 3px 0; }
+.total { background: #fdfbfd; color: #0a070a; height: 76px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; font-weight: 700; font-size: 27px; }
+.cut { flex: 1; align-self: stretch; display: flex; align-items: flex-end; background: repeating-linear-gradient(135deg, #6d696d 0 1.5px, transparent 1.5px 13px); }
+.cut p { background: #0a070a; width: 100%; padding: 18px 0 14px 26px; font-weight: 750; font-stretch: 112%; font-size: 34px; line-height: 1.12; letter-spacing: -0.02em; }
+.floor { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #fdfbfd; }
+</style></head><body>
+<div class="brand"><svg viewBox="0 0 24 23"><path d="M0 18h24v5H0z" fill="#fdfbfd"/><path d="M0 12h16v5H0z" fill="#a9cfff"/><path d="M0 6h10v5H0z" fill="#4c8df6"/><path d="M0 0h5v5H0z" fill="#154bce"/></svg>Lowburn</div>
+<h1>Cut your AI burn,<br>not your quality.</h1>
+<div class="graph">
+  <div class="now">
+    <div class="row" style="--c:#154bce"><i style="width:19.4%"></i><b style="width:3.9%"></b><i style="width:19.4%"></i><i style="width:2.4%"></i><b style="width:20.6%"></b><i style="width:7.7%"></i><i style="width:2.1%"></i><b style="width:7.2%"></b><i style="width:4.8%"></i><i style="width:1.7%"></i><b style="width:10.9%"></b></div>
+    <div class="row" style="--c:#4c8df6"><i style="width:19.4%"></i><i style="width:1.6%"></i><i style="width:2.3%"></i><i style="width:21.7%"></i><i style="width:15.9%"></i><i style="width:4.7%"></i><i style="width:9.8%"></i><i style="width:5.7%"></i><i style="width:1.5%"></i><i style="width:6.5%"></i><i style="width:9.1%"></i><i style="width:1.8%"></i></div>
+    <div class="row" style="--c:#a9cfff"><i style="width:23.3%"></i><i style="width:42.3%"></i><i style="width:17.0%"></i><i style="width:17.4%"></i></div>
+    <div class="total"><span>One solved support ticket</span><span>1.45¢</span></div>
+  </div>
+  <div class="cut"><p>A third cheaper,<br>still solved.</p></div>
+</div>
+<div class="floor"></div>
+</body></html>

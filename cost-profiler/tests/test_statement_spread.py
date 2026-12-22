@@ -1,6 +1,7 @@
 """The HTML savings statement and the cost-per-request spread."""
 
 import json
+import re
 
 import pytest
 
@@ -38,7 +39,8 @@ def test_a_saving_reads_as_saved_with_its_interval_and_drivers(table):
     assert "<h2>What changed spend</h2>" in page and 'aria-label="Change in spend by route' in page
     assert "From cost per request" in page and "<h2>By route</h2>" in page and "<h2>Model mix</h2>" in page
     assert '<p class="notice">Synthetic data.</p>' in page and 'href="https://example.com/s?a=1&amp;b=2"' in page
-    assert 'transform="translate(' in page    # the negative cost-per-request bar is mirrored left of zero
+    # The cost-per-request bar runs left from the zero line, and its label stands left of it.
+    assert re.search(r'<div class="move unit" [^>]*><i style="left:20.00%;width:30.00%"></i><span class="left"', page)
 
 
 def test_cost_up_with_worse_success_is_worse_on_both_counts(table):
@@ -96,7 +98,7 @@ def test_spread_in_every_output(table):
 
 
 def test_pages_stay_inside_a_phone_screen(table):
-    """Long words (URLs in the price note) wrap, and charts scroll sideways instead of shrinking."""
+    """Long words (URLs in the price note) wrap, and tables scroll sideways inside their own box."""
     page = render_html(build_profile(_requests([1.0]), table), [])
-    assert "overflow-wrap: break-word" in page
-    assert "@media screen and (max-width: 36rem) {\n  .chart { overflow-x: auto; }" in page
+    assert "overflow-wrap: break-word" in page and ".scroll { overflow-x: auto;" in page
+    assert page.count("<table>") == page.count('<div class="scroll"><table>') > 0

@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from ..models import InputError, UsageRecord
 from ..finish import worst
 from ..prompts import prompt_fields
+from .reading import Rows, json_rows
 from .request_log import request_id_of, scalar_labels
 
 INFERENCE_OPERATIONS = {"chat", "text_completion", "generate_content"}
@@ -66,20 +67,11 @@ def is_otlp(doc: Any) -> bool:
     return isinstance(doc, dict) and "resourceSpans" in doc
 
 
-def _documents(text: str) -> list[tuple[str, dict]]:
-    stripped = text.strip()
+def _documents(path: Path, text: str, notes: list[str]) -> Rows:
     try:
-        return [("document", json.loads(stripped))]
+        return [("document", json.loads(text))]
     except json.JSONDecodeError:
-        pass
-    docs = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        if line.strip():
-            try:
-                docs.append((f"line {number}", json.loads(line)))
-            except json.JSONDecodeError as exc:
-                raise InputError(f"line {number}: invalid JSON: {exc}") from exc
-    return docs
+        return json_rows(path, text, notes)
 
 
 def _finish(reasons: Any):
@@ -129,9 +121,9 @@ def span_record(span: dict, resource: dict[str, Any]) -> UsageRecord | None:
     )
 
 
-def load(path: Path, text: str) -> list[UsageRecord]:
+def load(path: Path, text: str, notes: list[str]) -> list[UsageRecord]:
     records: list[UsageRecord] = []
-    for where, doc in _documents(text):
+    for where, doc in _documents(path, text, notes):
         if not is_otlp(doc):
             raise InputError(f"{path} {where}: expected an OTLP JSON object with 'resourceSpans'")
         for resource_spans in doc["resourceSpans"]:

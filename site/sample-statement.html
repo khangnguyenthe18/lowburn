@@ -1,85 +1,193 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="favicon.svg" type="image/svg+xml"><title>Sample savings statement: the case study&#x27;s free fixes</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@600;700&amp;family=IBM+Plex+Sans:wght@400;600&amp;display=swap"><meta name="description" content="A sample savings statement: cost per completed task before and after the free fixes in the case study, with its 95% interval and what changed spend."><link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/sample-statement.html"><style>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="favicon.svg" type="image/svg+xml"><title>Sample savings statement: the case study&#x27;s free fixes</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;display=swap"><meta name="description" content="A sample savings statement: cost per completed task before and after the free fixes in the case study, with its 95% interval and what changed spend."><link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/sample-statement.html"><style>
 :root {
-  --ink: #0a070a; --paper: #fdfbfd; --blue: #154bce;
-  --tint: #f2f0f2; --ink-2: #555255; --rule: #e0dee0; --blue-line: #c3cff1;
-  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
-  --text: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  color-scheme: light;
+  --ink: #0a070a; --paper: #fdfbfd; --blue: #154bce; --blue-2: #4c8df6; --blue-3: #a9cfff;
+  --ink-2: #565256; --rule: #dddadd; --dim: #d5d2d5; --on-ink-2: #c6c2c6;
+  --face: Archivo, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light; accent-color: var(--blue);
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.55 var(--text); }
-.page { max-width: 62rem; margin: 0 auto; padding: 2.5rem clamp(1rem, 4vw, 2.5rem) 4rem;
-         overflow-wrap: break-word; }
-h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.15; margin: 0; }
-h1 { font-size: clamp(2rem, 5vw, 2.75rem); }
-h2 { font-size: 1.5rem; margin-bottom: 0.75rem; }
-h3 { font-size: 1.1rem; margin: 1.75rem 0 0.4rem; }
-p { margin: 0 0 0.75rem; max-width: 70ch; }
-a { color: var(--blue); }
-.meta { color: var(--ink-2); margin-top: 0.5rem; }
-.home { display: inline-block; margin-bottom: 1.5rem; font-weight: 600; }
-.notice { border-left: 6px solid var(--blue); background: var(--tint); padding: 0.9rem 1.1rem;
-          margin: 1.5rem 0 0; max-width: none; }
-header { padding-bottom: 1.5rem; border-bottom: 1px solid var(--rule); }
-section { padding: 2rem 0; border-bottom: 1px solid var(--rule); }
-section:last-of-type { border-bottom: 0; }
-.figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
-           border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); margin: 0; }
-.figures div { padding: 1rem 1.1rem; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-.figures dt { color: var(--ink-2); font-size: 0.9rem; }
-.figures dd { margin: 0.2rem 0 0; font: 700 1.75rem/1.1 var(--display); }
-.figures .lead { border-top: 6px solid var(--blue); }
-.figures .lead dd { color: var(--blue); }
-.chart { margin: 0.5rem 0 1.25rem; }
-.chart svg { width: 100%; height: auto; display: block; }
-.chart text { font-family: var(--text); fill: var(--ink); }
-.chart .muted { fill: var(--ink-2); }
-.legend { color: var(--ink-2); font-size: 0.9rem; display: flex; gap: 1.25rem; flex-wrap: wrap; margin: 0.4rem 0 0; }
-.key { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; vertical-align: -0.05rem;
-       margin-right: 0.35rem; }
-.key.line { height: 2px; border-radius: 0; background: #0a070a; vertical-align: 0.2rem; }
-.scroll { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
-th, td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
-th { font-weight: 600; color: var(--ink-2); border-bottom-color: var(--ink); }
-th:first-child, td:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 9rem; }
-th.text, td.text { text-align: left; }
-ol.opps { list-style: none; counter-reset: opp; padding: 0; margin: 0; }
-ol.opps li { counter-increment: opp; display: grid; grid-template-columns: 2.25rem 1fr auto; gap: 0.25rem 1rem;
-             padding: 1rem 0; border-top: 1px solid var(--rule); }
-ol.opps li::before { content: counter(opp); font: 700 1.25rem/1.2 var(--display); color: var(--ink-2); }
-.opp-title { font-weight: 600; }
-.opp-value { font: 700 1.35rem/1.2 var(--display); text-align: right; }
-.opp-value small { display: block; font: 400 0.8rem/1.3 var(--text); color: var(--ink-2); }
-.opp-body { grid-column: 2 / 4; color: var(--ink-2); font-size: 0.95rem; }
-.opp-body p { margin: 0.25rem 0 0; }
-.tag { display: inline-block; font-size: 0.8rem; font-weight: 600; padding: 0.05rem 0.55rem; border-radius: 999px;
-       margin-right: 0.5rem; vertical-align: 0.1rem; }
-.tag.free { background: var(--blue); color: var(--paper); }
-.tag.eval { border: 1px solid var(--ink); color: var(--ink); }
-.notes li { margin-bottom: 0.4rem; color: var(--ink-2); }
-footer { color: var(--ink-2); font-size: 0.9rem; padding-top: 1.5rem; }
-@media screen and (max-width: 36rem) {
-  .chart { overflow-x: auto; }
-  .chart svg { min-width: 34rem; }
+html { scroll-padding-top: 1.5rem; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.55 var(--face); }
+::selection { background: var(--blue); color: var(--paper); }
+:focus-visible { outline: 3px solid var(--blue-2); outline-offset: 3px; }
+.wrap { max-width: 78rem; margin: 0 auto; padding: 0 clamp(1rem, 3.4vw, 2.5rem); overflow-wrap: break-word; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+h1 { font-weight: 800; font-stretch: 125%; font-size: clamp(1.9rem, 4.4vw, 3.4rem); line-height: 1.02;
+     letter-spacing: -0.035em; max-width: 24ch; }
+h2 { font-weight: 750; font-stretch: 116%; font-size: 1.55rem; line-height: 1.15; letter-spacing: -0.02em;
+     margin-bottom: 0.9rem; }
+h3 { font-weight: 700; font-size: 1.1rem; line-height: 1.3; margin: 2rem 0 0.5rem; }
+p { margin: 0 0 0.8rem; max-width: 70ch; text-wrap: pretty; }
+a { color: var(--blue); text-underline-offset: 0.2em; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.cover { background: var(--ink); color: var(--paper); padding-top: 1.4rem; }
+.home { display: inline-flex; align-items: center; gap: 0.6rem; color: inherit; text-decoration: none;
+        font-weight: 800; font-stretch: 125%; font-size: 1.15rem; letter-spacing: -0.02em; margin-bottom: 2.4rem; }
+.mark { width: 1.35rem; height: auto; flex: none; }
+.cover:not(:has(.home)) { padding-top: clamp(2rem, 5vw, 3.2rem); }
+.meta { color: var(--on-ink-2); margin: 0.8rem 0 0; }
+.notice { border: 1px solid #6d696d; padding: 0.7rem 0.9rem; margin: 1.2rem 0 0; font-size: 0.95rem; }
+.verdict { font-weight: 700; font-stretch: 108%; font-size: 1.35rem; line-height: 1.25; margin: 1.6rem 0 0; }
+.figures { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1.2rem 2.75rem; margin: 1.8rem 0 0; }
+.figures div { display: flex; flex-direction: column-reverse; }
+.figures dt { color: var(--on-ink-2); font-size: 0.92rem; }
+.figures dd { margin: 0; font-weight: 700; font-stretch: 108%; font-size: 1.6rem; line-height: 1.15;
+              letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.figures .lead dd { font-weight: 800; font-stretch: 120%; font-size: clamp(2.2rem, 5vw, 3.2rem); line-height: 1; }
+.cover .aside { color: var(--on-ink-2); margin: 1.2rem 0 0; font-size: 0.95rem; }
+
+.flame { margin: clamp(1.8rem, 4vw, 2.8rem) 0 0; }
+.stack { display: flex; align-items: flex-end; }
+.stack ol { list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-end; }
+.stack > ol { flex: none; }
+.stack li { display: flex; flex-direction: column-reverse; flex: none; }
+.f { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; height: 2.5rem;
+     margin: 0 2px 2px 0; overflow: hidden; white-space: nowrap; font-size: 0.85rem; font-stretch: 84%;
+     font-weight: 600; container-type: inline-size; }
+.f b { font-weight: inherit; padding-left: 0.6rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.f i { font-style: normal; font-variant-numeric: tabular-nums; padding-right: 0.6rem; }
+.total > .f { background: var(--paper); color: var(--ink); height: 3.4rem; margin: 0; font-size: 1.1rem;
+              font-stretch: 100%; font-weight: 700; }
+.total > .f b { padding-left: 1rem; white-space: normal; line-height: 1.1; } .total > .f i { padding-right: 1rem; }
+.route > .f { background: var(--blue-3); color: var(--ink); }
+.model > .f { background: var(--blue-2); color: var(--ink); }
+.part > .f { background: var(--blue); color: var(--paper); }
+@container (max-width: 6.2rem) { .f i { display: none; } }
+@container (max-width: 3rem) { .f b { visibility: hidden; } }
+.cut { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: flex-end; overflow: hidden;
+       container-type: inline-size;
+       background: repeating-linear-gradient(135deg, #6d696d 0 1px, transparent 1px 10px); }
+.cut p { background: var(--ink); width: 100%; margin: 0; padding: 0.9rem 0 1rem 1.2rem; font-weight: 700;
+         font-stretch: 110%; font-size: clamp(1rem, 2vw, 1.5rem); line-height: 1.18; letter-spacing: -0.015em; }
+@container (max-width: 9rem) { .cut p { visibility: hidden; } }
+.grew { margin: 0; max-width: none; text-align: right; font-weight: 700; font-stretch: 110%; line-height: 1.18;
+        font-size: clamp(1rem, 2vw, 1.5rem); letter-spacing: -0.015em; }
+.grew i { display: block; min-width: 6px; height: 0.6rem; margin: 0.5rem 0 0.35rem auto; border: solid;
+          border-width: 2px 2px 0; }
+.on-paper { margin: 0.5rem 0 1.4rem; }
+.on-paper .total > .f { background: var(--ink); color: var(--paper); }
+.on-paper .cut { background: repeating-linear-gradient(135deg, #a5a1a5 0 1px, transparent 1px 10px); }
+.on-paper .total > .f, .on-paper .f { height: 2.3rem; font-size: 0.85rem; }
+.mini { margin: 0.25rem 0 0.5rem; }
+.mini ol { list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-end; }
+.mini li { display: flex; flex-direction: column-reverse; flex: none; }
+.mini i { display: block; height: 0.6rem; margin: 0 1px 1px 0; background: var(--dim); }
+.mini .on > i { background: var(--blue); }
+.mini .total > i { height: 3px; margin: 0; background: var(--ink); }
+
+.interval { position: relative; height: 6.4rem; margin: 2.6rem 0 1.6rem; }
+.interval > * { position: absolute; }
+.interval .axis { left: 0; right: 0; bottom: 1.8rem; border-top: 1px solid var(--ink-2); }
+.interval .zero { top: 0; bottom: 1.8rem; border-left: 2px solid var(--ink); }
+.interval .band { top: 1.75rem; height: 1rem; background: var(--blue-3); min-width: 2px; }
+.interval .point { top: 1.35rem; height: 1.8rem; width: 6px; margin-left: -3px; background: var(--blue); }
+.interval .is { top: -0.35rem; transform: translateX(-50%); font-weight: 750; font-size: 1.2rem; background: var(--paper);
+                padding: 0 0.25rem; }
+.interval .end { top: 1.6rem; font-size: 0.9rem; padding: 0 0.5rem; } .interval .low { transform: translateX(-100%); }
+.interval .tick { bottom: 0; transform: translateX(-50%); font-size: 0.85rem; color: var(--ink-2); }
+
+.sheet { display: grid; gap: 0 4rem; padding-top: 1.2rem; padding-bottom: 2rem; }
+.sheet > div { min-width: 0; }
+.toc { font-size: 0.95rem; padding: 0.6rem 0 0; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; }
+.toc a { color: var(--ink-2); text-decoration: none; display: inline-block; padding: 0.2rem 0; }
+.toc a:hover { color: var(--blue); text-decoration: underline; }
+section { padding: 2.6rem 0 0.6rem; }
+@media screen and (min-width: 66rem) {
+  .sheet { grid-template-columns: 11rem minmax(0, 1fr); padding-top: 2.6rem; }
+  .toc { position: sticky; top: 1.5rem; align-self: start; padding: 0.25rem 0 0; }
+  .toc ol { display: block; }
+  .sheet section:first-child { padding-top: 0; }
 }
-@media (max-width: 36rem) {
-  ol.opps li { grid-template-columns: 1.75rem 1fr; }
-  .opp-value { grid-column: 2; text-align: left; }
-  .opp-body { grid-column: 2; }
+
+.scroll { overflow-x: auto; margin: 0.4rem 0 1rem; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+th { font-weight: 600; color: var(--ink-2); border-bottom-color: var(--ink); vertical-align: bottom;
+     white-space: normal; line-height: 1.3; text-wrap: balance; }
+th:first-child, td:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 9rem;
+                                 padding-left: 0; }
+th:last-child, td:last-child { padding-right: 0; }
+th.text, td.text { text-align: left; }
+td.prose { white-space: normal; min-width: 10rem; text-wrap: pretty; }
+tbody tr:hover { background: #f3f1f3; }
+.bar { min-width: 12rem; width: 32%; }
+td.bar { background: linear-gradient(var(--blue), var(--blue)) no-repeat 0.75rem 50% / calc(var(--w) * 0.55) 0.7rem; }
+details { margin: 0.6rem 0 1rem; }
+summary { cursor: pointer; font-weight: 600; color: var(--blue); }
+
+.opps { list-style: none; padding: 0; margin: 0 0 1rem; }
+.opps > li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 15rem; gap: 0.3rem 1.8rem; padding: 1.15rem 0;
+           border-top: 1px solid var(--rule); }
+.opps h4 { margin: 0 0 0.35rem; font-size: 1.05rem; font-weight: 650; line-height: 1.35; text-wrap: pretty; }
+.opps p { margin: 0.3rem 0 0; color: var(--ink-2); font-size: 0.95rem; }
+.opps strong { color: var(--ink); font-weight: 600; }
+.opp-value { font-weight: 750; font-stretch: 110%; font-size: 1.4rem; line-height: 1.2; letter-spacing: -0.02em; }
+.opp-value small { display: block; font-weight: 400; font-stretch: 100%; font-size: 0.85rem; letter-spacing: 0;
+                   color: var(--ink-2); }
+.spot { font-size: 0.85rem; line-height: 1.4; color: var(--ink-2); }
+.days { margin: 1.4rem 0 1.2rem; }
+.plot { position: relative; height: 12rem; border-bottom: 1px solid var(--ink); }
+.plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.day { fill: var(--blue); } .odd .day { fill: var(--ink); }
+.plot g:hover .day { fill: var(--blue-2); }
+.hit { fill: transparent; }
+.median { stroke: var(--ink-2); stroke-dasharray: 4 4; } .trend { stroke: var(--ink); stroke-width: 2; fill: none; }
+.plot span { position: absolute; font-size: 0.85rem; line-height: 1; white-space: nowrap; }
+.times { transform: translate(-50%, -0.35rem); font-weight: 700; }
+.ends { display: flex; justify-content: space-between; margin: 0.4rem 0 0; max-width: none; font-size: 0.85rem;
+        color: var(--ink-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1.4rem; margin: 0.6rem 0 0; font-size: 0.9rem; color: var(--ink-2); }
+.key { display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.4rem; vertical-align: -0.08rem;
+       background: var(--blue); }
+.key.ink { background: var(--ink); } .key.line { height: 2px; background: var(--ink); vertical-align: 0.25rem; }
+.key.dashes { width: 1.2rem; height: 0; background: none; border-top: 1px dashed var(--ink-2); vertical-align: 0.25rem; }
+
+.moves { list-style: none; margin: 1rem 0 1.2rem; padding: 0; }
+.moves li { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0.2rem 1.2rem; padding: 0.55rem 0;
+            border-top: 1px solid var(--rule); }
+.moves .name { overflow-wrap: anywhere; }
+.move { position: relative; height: 1.35rem; }
+.move::before { content: ""; position: absolute; left: var(--zero); top: 0; bottom: 0; border-left: 1px solid var(--ink-2); }
+.move i { position: absolute; top: 0.3rem; height: 0.75rem; background: var(--blue); min-width: 2px; }
+.move.unit i { background: var(--ink); }
+.move span { position: absolute; top: 0; font-size: 0.85rem; padding: 0 0.4rem; white-space: nowrap; }
+.move .left { transform: translateX(-100%); }
+
+.notes { padding-left: 1.1rem; max-width: 80ch; }
+.notes li { margin-bottom: 0.45rem; color: var(--ink-2); }
+footer { border-top: 1px solid var(--rule); padding-top: 1.2rem; padding-bottom: 2.5rem; color: var(--ink-2); font-size: 0.9rem; }
+@media (max-width: 52rem) {
+  .opps > li { grid-template-columns: minmax(0, 1fr); }
+  .opp-value small { display: inline; margin-left: 0.5rem; }
+  .spot { max-width: 24rem; margin-top: 0.4rem; }
+}
+@media (max-width: 40rem) {
+  td.prose { min-width: 15rem; }     /* the table scrolls here, so its rows can be low */
+  th { white-space: nowrap; }
+  .total > .f { height: 3rem; font-size: 1rem; }
+  .moves li { grid-template-columns: minmax(0, 1fr); }
+  .cut p { padding-left: 0.8rem; }
 }
 @media print {
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   @page { margin: 14mm; }
-  .page { padding: 0; max-width: none; }
-  .home { display: none; }
-  section { break-inside: avoid-page; }
+  .wrap { padding: 0; max-width: none; }
+  .cover { background: none; color: var(--ink); padding-top: 0; }
+  .cover .home, .toc, details:not([open]) { display: none; }
+  .meta, .figures dt, .cover .aside { color: var(--ink-2); }
+  .total > .f { background: var(--ink); color: var(--paper); }
+  .cut p { background: var(--paper); }
+  .sheet { display: block; }
+  section { padding-top: 1.6rem; }
+  .opps > li, tr, figure, .moves li { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
   .scroll { overflow: visible; }
+  table { font-size: 0.78rem; }
+  th, td { white-space: normal; padding: 0.35rem 0.4rem; }
+  th:first-child, td:first-child { min-width: 7.5rem; } td.prose { min-width: 0; }
+  .bar { min-width: 6rem; }
 }
-
-.verdict { font: 700 1.35rem/1.3 var(--display); margin: 1rem 0 0.5rem; max-width: 60ch; }
-.verdict.saved { color: var(--blue); }
-.key.volume { background: #154bce; }
-.key.unit { background: #0a070a; }
-</style></head><body><main class="page"><header><a class="home" href="./">Lowburn</a><h1>Sample savings statement: the case study&#x27;s free fixes</h1><p class="meta">Before: 2026-12-16 15:14 to 2026-12-16 15:25 UTC (0.2 hours). After: 2026-12-16 15:17 to 2026-12-16 15:29 UTC (0.2 hours).</p><p class="notice">From the case study&#x27;s run: the same 20 support tickets, twice each, before and after the free fixes, on Gemini 4 Hydrogen. The case study pairs each ticket across the two arms, which gives a narrower interval (27% to 38% saved); this statement treats the arms as two independent stretches of traffic, as it would for live traffic, so its interval is wider.</p></header><section><h2>Result</h2><dl class="figures"><div class="lead"><dt>Change in cost per completed task</dt><dd>-33%</dd></div><div class=""><dt>Before</dt><dd>$0.0218</dd></div><div class=""><dt>After</dt><dd>$0.0145</dd></div><div class=""><dt>Task success (before: 100%)</dt><dd>100%</dd></div></dl><p class="verdict saved">Saved: the whole 95% interval is below zero.</p><figure class="chart"><svg viewBox="0 0 760 92" role="img" aria-label="Change -33%, 95% interval -43% to -22%"><line x1="24" y1="64" x2="736" y2="64" stroke="#555255"/><line x1="641.8" y1="8" x2="641.8" y2="64" stroke="#555255" stroke-dasharray="3 3"/><line x1="36.3" y1="64" x2="36.3" y2="69" stroke="#555255"/><text x="36.3" y="84" text-anchor="middle" font-size="13" class="muted">-50%</text><line x1="157.4" y1="64" x2="157.4" y2="69" stroke="#555255"/><text x="157.4" y="84" text-anchor="middle" font-size="13" class="muted">-40%</text><line x1="278.5" y1="64" x2="278.5" y2="69" stroke="#555255"/><text x="278.5" y="84" text-anchor="middle" font-size="13" class="muted">-30%</text><line x1="399.6" y1="64" x2="399.6" y2="69" stroke="#555255"/><text x="399.6" y="84" text-anchor="middle" font-size="13" class="muted">-20%</text><line x1="520.7" y1="64" x2="520.7" y2="69" stroke="#555255"/><text x="520.7" y="84" text-anchor="middle" font-size="13" class="muted">-10%</text><line x1="641.8" y1="64" x2="641.8" y2="69" stroke="#555255"/><text x="641.8" y="84" text-anchor="middle" font-size="13" class="muted">0</text><rect x="118.2" y="30" width="258.2" height="8" rx="4" fill="#c3cff1"><title>95% interval -43% to -22%</title></rect><text x="110.2" y="39" text-anchor="end" font-size="13" paint-order="stroke" stroke="#fdfbfd" stroke-width="5" stroke-linejoin="round">-43%</text><text x="384.4" y="39" font-size="13" paint-order="stroke" stroke="#fdfbfd" stroke-width="5" stroke-linejoin="round">-22%</text><circle cx="237.1" cy="34" r="7" fill="#154bce" stroke="#fdfbfd" stroke-width="2"><title>Change -33%</title></circle><text x="237.1" y="20" text-anchor="middle" font-size="15" font-weight="600" paint-order="stroke" stroke="#fdfbfd" stroke-width="5" stroke-linejoin="round">-33%</text></svg></figure><p>Measured on cost per completed task (all task spend, failures included, divided by tasks that succeeded). Before: $0.0218 over 40 completed tasks. After: $0.0145 over 40 completed tasks.</p></section><section><h2>What changed spend</h2><p>Spend per period: $0.8717 before, $0.5804 after (-$0.2913, -33%). More or fewer requests account for +$0.0000; cost per request for -$0.2913.</p><figure class="chart"><p class="legend"><span><span class="key volume"></span>From volume (more or fewer requests)</span><span><span class="key unit"></span>From cost per request</span></p><svg viewBox="0 0 760 44" role="img" aria-label="Change in spend by route, from volume and from cost per request"><line x1="470.0" y1="0" x2="470.0" y2="44" stroke="#555255"/><text x="168" y="24" text-anchor="end" font-size="14">support-agent</text><g><title>support-agent: -$0.2913 per period from cost per request</title><path d="M470.0,22.0 H666.0 A4.0,4.0 0 0 1 670.0,26.0 V30.0 A4.0,4.0 0 0 1 666.0,34.0 H470.0 Z" fill="#0a070a" transform="translate(940.0,0) scale(-1,1)"/><text x="264.0" y="33" text-anchor="end" font-size="12">-$0.2913</text><rect x="0" y="21" width="760" height="14" fill="transparent"/></g></svg></figure><div class="scroll"><table><thead><tr><th scope="col">Route</th><th scope="col">Requests per period</th><th scope="col">Cost per request</th><th scope="col">From volume</th><th scope="col">From cost per request</th><th scope="col" class="text">Largest part of the cost-per-request change</th><th scope="col" class="text">Inside the requests</th></tr></thead><tbody><tr><td>support-agent</td><td>106 -&gt; 106</td><td>$0.0082 -&gt; $0.0055</td><td>+$0.0000</td><td>-$0.2913</td><td class="text">uncached input -$0.2254</td><td class="text">input 3.5K -&gt; 2.1K per request; cache hit 0% -&gt; 0%; output 394 -&gt; 311</td></tr></tbody></table></div><ul class="notes"><li>Volume is (requests after - requests before) x cost per request before; cost per request is requests after x the change in cost per request. The two add up to the route&#x27;s change. Both periods use the same price table, so list-price changes are not among the drivers.</li></ul></section><section><h2>By route</h2><p>The cost per completed task of each route present in both periods.</p><div class="scroll"><table><thead><tr><th scope="col">Route</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th><th scope="col">Share of spend before</th><th scope="col">Share after</th></tr></thead><tbody><tr><td>support-agent</td><td>$0.0218</td><td>$0.0145</td><td>-33%</td><td>100%</td><td>100%</td></tr></tbody></table></div></section><section><h2>Model mix</h2><p>Share of spend.</p><div class="scroll"><table><thead><tr><th scope="col">Model</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody><tr><td>gemini-4-hydrogen</td><td>100%</td><td>100%</td></tr></tbody></table></div></section><section><h2>Notes</h2><ul class="notes"><li>Both periods are priced with the same list-price table, so provider price changes are not counted as savings or losses.</li><li>The after period covers under a day, so no 30-day figure is given.</li></ul></section><footer>Made with cost-profiler. Both periods are priced at the same list prices from the token counts in the input.</footer></main></body></html>
+</style></head><body><main><div class="cover"><div class="wrap"><a class="home" href="./"><svg class="mark" viewBox="0 0 24 23" aria-hidden="true"><path d="M0 18h24v5H0z" fill="currentColor"/><path d="M0 12h16v5H0z" fill="#a9cfff"/><path d="M0 6h10v5H0z" fill="#4c8df6"/><path d="M0 0h5v5H0z" fill="#154bce"/></svg>Lowburn</a><h1>Sample savings statement: the case study&#x27;s free fixes</h1><p class="meta">Before: 2026-12-16 15:14 to 2026-12-16 15:25 UTC (0.2 hours). After: 2026-12-16 15:17 to 2026-12-16 15:29 UTC (0.2 hours).</p><p class="notice">From the case study&#x27;s run: the same 20 support tickets, twice each, before and after the free fixes, on Gemini 4 Hydrogen, in an invented store. The interval here counts each of the 40 runs as a task. The case study&#x27;s, 27% to 38% saved, resamples the 20 tickets.</p><h2 class="vh">Summary</h2><p class="verdict saved">Saved: the whole 95% interval is below zero.</p><dl class="figures"><div class="lead"><dt>Change in cost per completed task</dt><dd>−33%</dd></div><div><dt>Before</dt><dd>$0.0218</dd></div><div><dt>After</dt><dd>$0.0145</dd></div><div><dt>Task success (before: 100%)</dt><dd>100%</dd></div></dl><figure class="flame" aria-label="What one completed task costs now, against what it cost before"><div class="stack"><ol style="width:66.582%"><li class="total" style="width:100%"><span class="f" title="One completed task: $0.0145"><b>One completed task</b><i>$0.0145</i></span><ol><li class="route" style="width:100%"><span class="f" title="support-agent: $0.0145 (100%)"><b>support-agent</b><i>$0.0145</i></span><ol><li class="model" style="width:100%"><span class="f" title="support-agent, gemini-4-hydrogen: $0.0145 (100%)"><b>gemini-4-hydrogen</b><i>$0.0145</i></span><ol><li class="part" style="width:57.453%"><span class="f" title="support-agent, gemini-4-hydrogen, Input: $0.0083 (57%)"><b>Input</b><i>$0.0083</i></span></li><li class="part" style="width:32.211%"><span class="f" title="support-agent, gemini-4-hydrogen, Reasoning: $0.0047 (32%)"><b>Reasoning</b><i>$0.0047</i></span></li><li class="part" style="width:10.337%"><span class="f" title="support-agent, gemini-4-hydrogen, Output: $0.0015 (10%)"><b>Output</b><i>$0.0015</i></span></li></ol></li></ol></li></ol></li></ol><div class="cut"><p>33% less per completed task.</p></div></div></figure></div></div><div class="wrap sheet"><nav class="toc" aria-label="Sections"><ol><li><a href="#result">Result</a></li><li><a href="#paid-for">What it pays for</a></li><li><a href="#drivers">What changed spend</a></li><li><a href="#routes">By route</a></li><li><a href="#models">Model mix</a></li><li><a href="#notes">Notes</a></li></ol></nav><div><section id="result"><h2>Result</h2><figure class="interval" role="img" aria-label="Change -33%, 95% interval -38% to -29%"><span class="axis"></span><span class="zero" style="left:84.72%"></span><span class="band" style="left:15.28%;width:17.34%"></span><span class="end low" style="left:15.28%">−38%</span><span class="end" style="left:32.62%">−29%</span><span class="point" style="left:23.64%"></span><span class="is" style="left:23.64%">−33%</span><span class="tick" style="left:11.61%">−40%</span><span class="tick" style="left:29.89%">−30%</span><span class="tick" style="left:48.17%">−20%</span><span class="tick" style="left:66.44%">−10%</span><span class="tick" style="left:84.72%">0</span></figure><p>Measured on cost per completed task (all task spend, failures included, divided by tasks that succeeded). Before: $0.0218 over 40 completed tasks. After: $0.0145 over 40 completed tasks.</p></section><section id="paid-for"><h2>What one completed task pays for</h2><p>Both at the same scale: width is money.</p><h3>Before: $0.0218</h3><figure class="flame on-paper" aria-label="Before: cost of one completed task, by route, model and token type"><div class="stack"><ol style="width:100%"><li class="total" style="width:100%"><span class="f" title="One completed task: $0.0218"><b>One completed task</b><i>$0.0218</i></span><ol><li class="route" style="width:100%"><span class="f" title="support-agent: $0.0218 (100%)"><b>support-agent</b><i>$0.0218</i></span><ol><li class="model" style="width:100%"><span class="f" title="support-agent, gemini-4-hydrogen: $0.0218 (100%)"><b>gemini-4-hydrogen</b><i>$0.0218</i></span><ol><li class="part" style="width:64.111%"><span class="f" title="support-agent, gemini-4-hydrogen, Input: $0.0140 (64%)"><b>Input</b><i>$0.0140</i></span></li><li class="part" style="width:21.163%"><span class="f" title="support-agent, gemini-4-hydrogen, Reasoning: $0.0046 (21%)"><b>Reasoning</b><i>$0.0046</i></span></li><li class="part" style="width:14.726%"><span class="f" title="support-agent, gemini-4-hydrogen, Output: $0.0032 (15%)"><b>Output</b><i>$0.0032</i></span></li></ol></li></ol></li></ol></li></ol></div></figure><h3>After: $0.0145</h3><figure class="flame on-paper" aria-label="After: cost of one completed task, by route, model and token type"><div class="stack"><ol style="width:66.582%"><li class="total" style="width:100%"><span class="f" title="One completed task: $0.0145"><b>One completed task</b><i>$0.0145</i></span><ol><li class="route" style="width:100%"><span class="f" title="support-agent: $0.0145 (100%)"><b>support-agent</b><i>$0.0145</i></span><ol><li class="model" style="width:100%"><span class="f" title="support-agent, gemini-4-hydrogen: $0.0145 (100%)"><b>gemini-4-hydrogen</b><i>$0.0145</i></span><ol><li class="part" style="width:57.453%"><span class="f" title="support-agent, gemini-4-hydrogen, Input: $0.0083 (57%)"><b>Input</b><i>$0.0083</i></span></li><li class="part" style="width:32.211%"><span class="f" title="support-agent, gemini-4-hydrogen, Reasoning: $0.0047 (32%)"><b>Reasoning</b><i>$0.0047</i></span></li><li class="part" style="width:10.337%"><span class="f" title="support-agent, gemini-4-hydrogen, Output: $0.0015 (10%)"><b>Output</b><i>$0.0015</i></span></li></ol></li></ol></li></ol></li></ol></div></figure></section><section id="drivers"><h2>What changed spend</h2><p>Spend per period: $0.8717 before, $0.5804 after (-$0.2913, -33%). More or fewer requests account for $0; cost per request for -$0.2913.</p><figure aria-label="Change in spend by route, from volume and from cost per request" style="margin:0"><div class="legend"><span><span class="key"></span>From volume (more or fewer requests)</span><span><span class="key ink"></span>From cost per request</span></div><ul class="moves" style="--zero:50%"><li><span class="name">support-agent</span><div><div class="move unit" title="support-agent: -$0.2913 per period from cost per request"><i style="left:20.00%;width:30.00%"></i><span class="left" style="left:20.00%">−$0.2913</span></div></div></li></ul></figure><div class="scroll"><table><thead><tr><th scope="col">Route</th><th scope="col">Requests per period</th><th scope="col">Cost per request</th><th scope="col">From volume</th><th scope="col">From cost per request</th><th scope="col" class="text prose">Largest part of the cost-per-request change</th><th scope="col" class="text prose">Inside the requests</th></tr></thead><tbody><tr><td>support-agent</td><td>106 to 106</td><td>$0.0082 to $0.0055</td><td>$0</td><td>-$0.2913</td><td class="text prose">uncached input -$0.2254</td><td class="text prose">input 3.5K to 2.1K per request; cache hit 0% to 0%; output 394 to 311</td></tr></tbody></table></div><ul class="notes"><li>Volume is (requests after - requests before) x cost per request before; cost per request is requests after x the change in cost per request. The two add up to the route&#x27;s change. Both periods use the same price table, so list-price changes are not among the drivers.</li></ul></section><section id="routes"><h2>By route</h2><p>The cost per completed task of each route present in both periods.</p><div class="scroll"><table><thead><tr><th scope="col">Route</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th><th scope="col">Share of spend before</th><th scope="col">Share after</th></tr></thead><tbody><tr><td>support-agent</td><td>$0.0218</td><td>$0.0145</td><td>-33%</td><td>100%</td><td>100%</td></tr></tbody></table></div></section><section id="models"><h2>Model mix</h2><p>Share of spend.</p><div class="scroll"><table><thead><tr><th scope="col">Model</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody><tr><td>gemini-4-hydrogen</td><td>100%</td><td>100%</td></tr></tbody></table></div></section><section id="notes"><h2>Notes</h2><ul class="notes"><li>Both periods are priced with the same list-price table, so provider price changes are not counted as savings or losses.</li><li>40 task ids are in both periods, so the interval compares each of those tasks with itself.</li><li>The after period covers under a day, so no 30-day figure is given.</li></ul></section></div></div></main><footer><div class="wrap">Made with cost-profiler. Both periods are priced at the same list prices from the token counts in the input.</div></footer></body></html>

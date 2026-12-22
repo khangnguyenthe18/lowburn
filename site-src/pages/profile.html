@@ -1,0 +1,118 @@
+title: Profile an LLM log in your browser | Lowburn
+description: Drop in a usage export or a request log and see where your LLM money goes. The profiler runs inside your browser tab, so the file is never uploaded. Free, no account.
+og_title: See where your LLM money goes
+og_description: Drop in a usage export or a request log and read your own cost report. It runs inside your browser tab, so the file is never uploaded.
+type: website
+schema: WebApplication
+headline: Lowburn profiler
+script: profile
+contact_title: Want a second pair of eyes?
+contact_text: Email the report, or a line about what you run and what it costs. You will get a reply within one business day, and a free snapshot with the largest likely savings within three.
+contact_link: <a href="index.html#services">See how an engagement works</a>
+---
+<section class="cover tool" id="tool" aria-labelledby="p-title">
+  <div class="wrap">
+    <h1 id="p-title">See where your LLM money goes</h1>
+    <p class="lede">Drop in a usage export or a request log. The profiler runs inside this browser tab, so your file is never uploaded.</p>
+    <noscript><p class="notice">The profiler is a program that runs in this tab, so it needs JavaScript. Without it, you can run the same profiler from the command line: see the end of this page.</p></noscript>
+
+    <form id="form" autocomplete="off">
+      <fieldset class="switch">
+        <legend class="vh">What to make</legend>
+        <label><input type="radio" name="mode" value="report" checked><span>Report on one period</span></label>
+        <label><input type="radio" name="mode" value="compare"><span>Compare before and after</span></label>
+      </fieldset>
+
+      <div class="slots" id="slots">
+        <label class="slot" data-slot="log">
+          <input type="file" multiple aria-describedby="log-hint">
+          <b>Drop your log here</b><span class="choose">Choose files</span>
+          <small id="log-hint">One period: a file, or several</small>
+        </label>
+        <label class="slot" data-slot="before" hidden>
+          <input type="file" multiple aria-describedby="before-hint">
+          <b>Before the change</b><span class="choose">Choose files</span>
+          <small id="before-hint">Drop the first period's log here</small>
+        </label>
+        <label class="slot" data-slot="after" hidden>
+          <input type="file" multiple aria-describedby="after-hint">
+          <b>After the change</b><span class="choose">Choose files</span>
+          <small id="after-hint">Drop the second period's log here</small>
+        </label>
+      </div>
+
+      <div class="status" id="status" hidden>
+        <p><span id="status-text" role="status"></span> <span id="status-time" aria-hidden="true"></span></p>
+        <div class="working" id="working"><i></i></div>
+        <button type="button" class="quiet" id="cancel">Cancel</button>
+      </div>
+    </form>
+  </div>
+</section>
+<div class="wrap under tool-under" id="under">
+  <div class="failed" id="failed" role="alert" hidden>
+    <h2 id="failed-title"></h2>
+    <p id="failed-text"></p>
+    <p id="failed-help"></p>
+  </div>
+  <p>No log at hand? <button type="button" class="link" id="sample">Try it on a sample log</button><span id="sample-note"> of a helpdesk product, invented for this.</span></p>
+  <details class="options">
+    <summary id="options-title">Add a title or your revenue first</summary>
+    <div class="fields">
+      <label>Report title <input type="text" id="title" maxlength="120" placeholder="LLM cost profile"></label>
+      <label id="revenue-field">Monthly revenue per customer, to see your margins <input type="file" id="revenue" accept=".csv"><small>A CSV file with the columns customer and monthly_revenue_usd</small></label>
+    </div>
+  </details>
+</div>
+
+<section class="viewer" id="viewer" aria-label="Your report" hidden>
+  <div class="viewer-bar">
+    <p id="viewer-name" tabindex="-1"></p>
+    <a class="button" id="save-html" download>Download the report</a>
+    <a class="quiet" id="save-markdown" download>Download as Markdown</a>
+    <button type="button" class="quiet" id="again">Profile another log</button>
+  </div>
+</section>
+
+<div id="about">
+  <section class="sec" aria-labelledby="reads-title">
+    <div class="wrap split">
+      <div>
+        <h2 id="reads-title">What it reads</h2>
+        <p>It tells formats apart by itself. Files can be plain or gzipped, and you can add several at once.</p>
+      </div>
+      <dl class="plain">
+        <div><dt>Your app's own request log</dt><dd>JSON Lines, JSON or CSV. Each row needs a model and token counts, either in columns or as the usage object that Claude, OpenAI or Gemini returned. Add a route, a task and its outcome, and a customer, and the report breaks the spend down by each.</dd></div>
+        <div><dt>A usage export from the provider</dt><dd>The usage reports of the Claude and OpenAI admin APIs, as JSON, and batch results from Claude, OpenAI and Gemini.</dd></div>
+        <div><dt>A gateway or tracing tool</dt><dd>LiteLLM spend logs, OpenRouter generation stats, Langfuse observations, and OpenTelemetry traces with the GenAI conventions.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="sec tight" aria-labelledby="private-title">
+    <div class="wrap split">
+      <div>
+        <h2 id="private-title">How your file stays with you</h2>
+        <p>You do not have to take our word for it.</p>
+      </div>
+      <dl class="plain">
+        <div><dt>Your browser does the work</dt><dd>The profiler is an open-source Python program. On first use your browser downloads it, together with <a href="https://pyodide.org">Pyodide</a>, a build of Python for browsers ({{runtime_size}} in all, then cached). Your file is then read by that program, in this tab.</dd></div>
+        <div><dt>The page has nowhere to send it</dt><dd>This page tells your browser which addresses it may contact: this site, the public library Pyodide comes from, and Google Fonts. They only serve files, and your browser refuses every other address.</dd></div>
+        <div><dt>It works with the network off</dt><dd>Load the profiler first, disconnect, and then choose your file. <button type="button" class="link" id="preload">Load it now</button> <span id="preload-note" role="status"></span></dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="sec tight" aria-labelledby="cli-title">
+    <div class="wrap split">
+      <h2 id="cli-title">Logs too big for a tab</h2>
+      <div class="prose">
+        <p>A browser tab reads about a megabyte a second on a recent laptop. For larger logs, budgets, or a check in CI, run the same profiler from the command line. It needs Python 3.11 or later, and a report makes no network calls at all.</p>
+        <pre><code>pip install "git+https://github.com/khangnguyenthe18/lowburn#subdirectory=cost-profiler"
+cost-profiler report requests.jsonl --html -o report.html</code></pre>
+      </div>
+    </div>
+  </section>
+
+  {{contact}}
+</div>

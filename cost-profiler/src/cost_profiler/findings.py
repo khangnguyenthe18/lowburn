@@ -12,7 +12,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .analyze import Profile, Stats
+from .analyze import NO_ROUTE, Profile, Stats
+from .flame import INPUT_PARTS, OUTPUT_PARTS, Where
 from .models import InputError
 from .pricing import ModelPrice, PricedRecord, crosses_long_context, price_record, standard_rate_cost
 from .prompts import block_end, overlap, tokens
@@ -40,7 +41,6 @@ CHAINED_SHARE = 0.5          # a route where this share of tasks makes several c
 CHAINED_MIN_TASKS = 5
 MIN_IDENTICAL = 10
 MIN_IDENTICAL_SHARE = 0.01
-NO_ROUTE = "(no route)"
 REASONING_HEAVY = 0.5        # reasoning tokens over this share of output tokens
 REASONING_MIN_REQUESTS = 10
 REASONING_MIN_SHARE = 0.01   # and the reasoning cost over this share of all spend
@@ -104,6 +104,8 @@ class Finding:
     savings: float | None
     basis: str
     action: str
+    # The part of the spend it is about, when that is a route, a model or a kind of token.
+    where: Where | None = None
 
 
 @dataclass
@@ -152,6 +154,7 @@ def _uncacheable(model: str, profile: Profile, minimum: int) -> Finding:
     longest = max(p.record.total_input_tokens for p in profile.priced if p.price_key == model)
     return Finding(
         key=f"cache-hit:{model}",
+        where=Where(model=model, parts=("input",)),
         kind=FREE,
         title=f"Caching cannot apply on {model}: every prompt is under {minimum:,} tokens",
         savings=None,
@@ -191,6 +194,7 @@ def _caching(model: str, stats: Stats, profile: Profile, target: float) -> Findi
             basis += "; aggregate rows count as eligible because their prompt sizes are unknown"
     return Finding(
         key=f"cache-hit:{model}",
+        where=Where(model=model, parts=("input",)),
         kind=FREE,
         title=f"Low cache hit rate on {model} ({stats.cache_hit_rate:.0%})",
         savings=savings,
@@ -219,6 +223,7 @@ def _cache_writes(model: str, profile: Profile) -> Finding | None:
                   "content is not written; prefer the 5-minute TTL when requests are under 5 minutes apart.")
     return Finding(
         key=f"cache-writes:{model}",
+        where=Where(model=model, parts=("write",)),
         kind=FREE,
         title=f"Cache writes on {model} are rarely read back ({reads / writes:.2f} reads per written token)",
         savings=premium,
@@ -233,6 +238,7 @@ def _output_heavy(model: str, stats: Stats) -> Finding | None:
         return None
     return Finding(
         key=f"output:{model}",
+        where=Where(model=model, parts=OUTPUT_PARTS),
         kind=FREE,
         title=f"Output is {share:.0%} of spend on {model}",
         savings=0.10 * stats.cost.output,
@@ -280,6 +286,7 @@ def _batch(profile: Profile) -> list[Finding]:
     findings = [
         Finding(
             key=f"batch:{route}",
+            where=Where(route=route),
             kind=FREE,
             title=f"Batch API for '{route}' if no one waits on it",
             savings=cost * discount,
@@ -293,6 +300,7 @@ def _batch(profile: Profile) -> list[Finding]:
         # Without a route we cannot tell offline work from interactive work, so no number.
         findings.append(Finding(
             key="batch:unsegmented",
+            where=Where(route=NO_ROUTE),
             kind=FREE,
             title="Batch API: some spend has no route, so offline work cannot be found",
             savings=None,
@@ -326,6 +334,7 @@ def _dominant_model(profile: Profile) -> Finding | None:
         return None
     return Finding(
         key=f"model-mix:{model}",
+        where=Where(model=model),
         kind=TRADEOFF,
         title=f"{model} carries {share:.0%} of spend",
         savings=None,
@@ -341,14 +350,33 @@ def _close_in_time(earlier: datetime | None, later: datetime | None) -> bool:
     return abs(later.timestamp() - earlier.timestamp()) <= RETRY_WINDOW_SECONDS
 
 
-def _same_prompt(a: PricedRecord, b: PricedRecord) -> bool:
-    """Same model and same prompt: by fingerprint when both rows have one, else by size."""
-    ra, rb = a.record, b.record
-    if ra.model != rb.model:
-        return False
-    if ra.prompt_blocks and rb.prompt_blocks:
-        return ra.prompt_bytes == rb.prompt_bytes and ra.prompt_blocks == rb.prompt_blocks
-    return bool(rb.total_input_tokens) and ra.total_input_tokens == rb.total_input_tokens
+def _resent(calls: list[PricedRecord]) -> list[PricedRecord]:
+    """The calls of one task that send an earlier call's prompt again soon after it: the same model with the
+    same fingerprint or, where one of the two has none, the same input size. Each prompt is looked up, not
+    compared with every earlier one, since a long agent session has thousands of calls."""
+    calls = sorted(calls, key=lambda p: (p.record.start is None,
+                                         p.record.start.timestamp() if p.record.start else 0.0))
+    by_fingerprint: dict[tuple, datetime | None] = {}     # when each prompt was last sent
+    by_size: dict[tuple, datetime | None] = {}
+    by_size_only: dict[tuple, datetime | None] = {}       # calls without a fingerprint
+    resent = []
+    for call in calls:
+        record = call.record
+        size = (record.model, record.total_input_tokens)
+        places = []
+        if record.prompt_blocks:
+            fingerprint = (record.model, record.prompt_bytes, record.prompt_blocks)
+            places.append((by_fingerprint, fingerprint))
+        if record.total_input_tokens:
+            places.append((by_size_only if record.prompt_blocks else by_size, size))
+        if any(key in sent and _close_in_time(sent[key], record.start) for sent, key in places):
+            resent.append(call)
+        by_size[size] = record.start
+        if record.prompt_blocks:
+            by_fingerprint[fingerprint] = record.start
+        else:
+            by_size_only[size] = record.start
+    return resent
 
 
 def _repeat_calls(profile: Profile) -> Finding | None:
@@ -361,17 +389,10 @@ def _repeat_calls(profile: Profile) -> Finding | None:
             by_task[item.record.task_id].append(item)
     repeats, cost, tasks_hit = 0, 0.0, set()
     for task_id, items in by_task.items():
-        items.sort(key=lambda p: (p.record.start is None,
-                                  p.record.start.timestamp() if p.record.start else 0.0))
-        seen: list[PricedRecord] = []
-        for item in items:
-            record = item.record
-            if any(_same_prompt(prev, item) and _close_in_time(prev.record.start, record.start)
-                   for prev in seen):
-                repeats += 1
-                cost += item.cost.total
-                tasks_hit.add(task_id)
-            seen.append(item)
+        for item in _resent(items):
+            repeats += 1
+            cost += item.cost.total
+            tasks_hit.add(task_id)
     total = profile.total.cost.total
     if not repeats or not total or (repeats < MIN_REPEATS and cost / total < MIN_REPEAT_SHARE):
         return None
@@ -416,6 +437,7 @@ def _long_loops(profile: Profile) -> list[Finding]:
             continue
         findings.append(Finding(
             key=f"long-loops:{route}",
+            where=Where(route=route),
             kind=TRADEOFF,
             title=(f"{len(long_tasks):,} tasks on '{route}' made {LOOP_FACTOR}x+ the usual calls "
                    f"(median {median_calls:g}, these {min(calls[t] for t in long_tasks)}+)"),
@@ -503,6 +525,7 @@ def _volatile_prefix(profile: Profile) -> list[Finding]:
         where = f"route '{route}' on {model}" if route else model
         findings.append(Finding(
             key=f"volatile-prefix:{model}:{route or ''}",
+            where=Where(route=route or NO_ROUTE, model=model, parts=("input", "write")),
             kind=FREE,
             title=f"Prompts on {where} change near the start, so the cache cannot reuse them",
             savings=savings,
@@ -587,6 +610,7 @@ def _reasoning(profile: Profile) -> list[Finding]:
             typical = f"; the median request reasons for {thought:,.0f} tokens to write {answer:,.0f}"
         findings.append(Finding(
             key=f"reasoning:{model}:{route}",
+            where=Where(route=route, model=model, parts=("reasoning",)),
             kind=TRADEOFF,
             title=f"Reasoning is {reasoning / output:.0%} of output on route '{route}' ({model})",
             savings=cost * REASONING_CUT,
@@ -614,6 +638,7 @@ def _long_context(profile: Profile) -> list[Finding]:
         noun = "request" if len(items) == 1 else "requests"
         findings.append(Finding(
             key=f"long-context:{model}",
+            where=Where(model=model),
             kind=TRADEOFF,
             title=f"{len(items):,} {noun} on {model} went over the {threshold:,}-token long-context rate",
             savings=near_premium if near_premium > 0 else None,
@@ -665,6 +690,7 @@ def _context_growth(profile: Profile) -> list[Finding]:
         end = statistics.median(calls[-1].record.total_input_tokens for calls in long_tasks)
         findings.append(Finding(
             key=f"context-growth:{route}",
+            where=Where(route=route, parts=INPUT_PARTS),
             kind=TRADEOFF,
             title=(f"Context on route '{route}' grows from ~{start:,.0f} to ~{end:,.0f} tokens within a task; "
                    f"history carried from earlier calls is {share:.0%} of its input spend"),
@@ -735,6 +761,7 @@ def _smaller_model(profile: Profile) -> list[Finding]:
         then = f"; if it holds, try {smallest} next" if smallest != smaller else ""
         findings.append(Finding(
             key=f"smaller-model:{model}:{route}",
+            where=Where(route=route, model=model),
             kind=TRADEOFF,
             title=(f"Route '{route}' makes short calls on {model}: the same tokens on {smaller} "
                    f"would cost {(spend - repriced) / spend:.0%} less"),
@@ -776,6 +803,7 @@ def _newer_model(profile: Profile) -> list[Finding]:
             tokens_note = "at the same token counts (the same tokenizer)"
         findings.append(Finding(
             key=f"newer-model:{model}",
+            where=Where(model=model),
             kind=TRADEOFF,
             title=f"{newer}, the newer model in the same line, would cost about {(spend - expected) / spend:.0%} "
                   f"less than {model}",
@@ -872,6 +900,7 @@ def _cache_duration(profile: Profile) -> list[Finding]:
                            "alive can cost less still on this model: Anthropic's cost guide compares the two.")
         findings.append(Finding(
             key=f"cache-duration:{model}:{route}",
+            where=Where(route=route, model=model, parts=INPUT_PARTS),
             kind=FREE,
             title=title,
             savings=current - other,
@@ -925,6 +954,7 @@ def _stopped_early(profile: Profile) -> list[Finding]:
                       "the model was still thinking")
         findings.append(Finding(
             key=f"stopped:{finish}:{route}",
+            where=Where(route=route),
             kind=FREE,
             title=f"{count:,} responses on route '{route}' {what}",
             savings=sum(p.cost.total for p in items),
@@ -958,6 +988,7 @@ def _reprice(profile: Profile, source: str, target: str) -> Finding | None:
     direction = "less" if savings >= 0 else "more"
     return Finding(
         key=f"reprice:{source_key}->{target}",
+        where=Where(model=source_key),
         kind=TRADEOFF,
         title=f"The same tokens on {target} would cost {abs(savings) / current:.0%} {direction} than on {source_key}",
         savings=savings if savings > 0 else None,

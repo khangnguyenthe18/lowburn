@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 import pytest
 
 from cost_profiler.adapters import load_file
-from cost_profiler.adapters.request_log import gemini_tokens, parse_row
+from cost_profiler.adapters.request_log import parse_row
+from cost_profiler.adapters.usage_shapes import gemini_tokens
 from cost_profiler.analyze import build_profile
 from cost_profiler.findings import find_opportunities
 from cost_profiler.pricing import price_record

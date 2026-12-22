@@ -1,4 +1,5 @@
-# Publishes the static site in site/ to GitHub Pages. No build step: the folder is served as is.
+# Publishes the static site in site/ to GitHub Pages as it is. site-src/build.py writes that folder, and the
+# Tests workflow checks that the two match.
 name: Publish site
 
 on:

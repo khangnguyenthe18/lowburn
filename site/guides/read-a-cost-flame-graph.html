@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to read an LLM cost flame graph | Lowburn</title>
+  <meta name="description" content="One picture of a whole LLM bill: which feature spent it, on which model, and on which kind of token. Five shapes that give most leaks away.">
+  <meta property="og:title" content="How to read an LLM cost flame graph">
+  <meta property="og:description" content="One picture of a whole LLM bill: which feature spent it, on which model, and on which kind of token. Five shapes that give most leaks away.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://khangnguyenthe18.github.io/lowburn/guides/read-a-cost-flame-graph.html">
+  <meta property="og:image" content="https://khangnguyenthe18.github.io/lowburn/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Lowburn: cut your AI burn, not your quality. One solved support ticket, a third cheaper than before.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0a070a">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;display=swap">
+  <link rel="stylesheet" href="../styles.css?v=aec694ec63">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "url": "https://khangnguyenthe18.github.io/lowburn/guides/read-a-cost-flame-graph.html", "headline": "How to read an LLM cost flame graph", "image": "https://khangnguyenthe18.github.io/lowburn/og.png", "inLanguage": "en", "author": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}, "publisher": {"@type": "Organization", "name": "Lowburn", "url": "https://khangnguyenthe18.github.io/lowburn/"}}</script>
+  <link rel="canonical" href="https://khangnguyenthe18.github.io/lowburn/guides/read-a-cost-flame-graph.html">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-head">
+    <div class="wrap">
+      <a class="brand" href="../index.html" aria-label="Lowburn home"><svg class="mark" viewBox="0 0 24 23" aria-hidden="true"><path d="M0 18h24v5H0z" fill="currentColor"/><path d="M0 12h16v5H0z" fill="#a9cfff"/><path d="M0 6h10v5H0z" fill="#4c8df6"/><path d="M0 0h5v5H0z" fill="#154bce"/></svg>Lowburn</a>
+      <button class="menu-button" type="button" popovertarget="menu">Menu</button>
+      <nav id="menu" class="menu" popover aria-label="Main">
+        <a href="../profile.html">Profile a log</a>
+        <a href="../case-study.html">Case study</a>
+        <a href="../index.html#services">Services</a>
+        <a href="../guides/index.html" aria-current="true">Guides</a>
+        <a href="../index.html#contact">Contact</a>
+      </nav>
+      <script>document.getElementById("menu").addEventListener("click", (e) => { if (e.target.closest("a")) e.currentTarget.hidePopover?.(); });</script>
+    </div>
+  </header>
+  <main id="main">
+<article aria-labelledby="g-title">
+  <div class="cover">
+    <div class="wrap">
+      <h1 id="g-title">How to read an LLM cost flame graph</h1>
+      <p class="lede">Programmers use flame graphs to see where a program spends its time. The same picture shows where a product spends its LLM money, and a few shapes in it give most leaks away.</p>
+      <figure class="flame" aria-label="Flame graph of the sample log&#x27;s spend, by route, model and token type"><div class="stack"><ol style="width:100%"><li class="total" style="width:100%"><span class="f" title="All spend: $154"><b>All spend</b><i>$154</i></span><ol><li class="route" style="width:49.545%"><span class="f" title="support-agent: $76.29 (50%)"><b>support-agent</b><i>$76.29</i></span><ol><li class="model" style="width:100%"><span class="f" title="support-agent, claude-opus-5-5: $76.29 (50%)"><b>claude-opus-5-5</b><i>$76.29</i></span><ol><li class="part" style="width:79.314%"><span class="f" title="support-agent, claude-opus-5-5, Input: $60.51 (39%)"><b>Input</b><i>$60.51</i></span></li><li class="part" style="width:2.386%"><span class="f" title="support-agent, claude-opus-5-5, Cache writes: $1.82 (1%)"><b>Cache writes</b><i>$1.82</i></span></li><li class="part" style="width:0.38%"><span class="f" title="support-agent, claude-opus-5-5, Cache reads: $0.2898 (0%)"><b>Cache reads</b><i>$0.2898</i></span></li><li class="part" style="width:17.921%"><span class="f" title="support-agent, claude-opus-5-5, Output: $13.67 (9%)"><b>Output</b><i>$13.67</i></span></li></ol></li></ol></li><li class="route" style="width:27.365%"><span class="f" title="doc-qa: $42.14 (27%)"><b>doc-qa</b><i>$42.14</i></span><ol><li class="model" style="width:100%"><span class="f" title="doc-qa, gpt-6.2-sol: $42.14 (27%)"><b>gpt-6.2-sol</b><i>$42.14</i></span><ol><li class="part" style="width:0.823%"><span class="f" title="doc-qa, gpt-6.2-sol, Input: $0.3469 (0%)"><b>Input</b><i>$0.3469</i></span></li><li class="part" style="width:85.711%"><span class="f" title="doc-qa, gpt-6.2-sol, Cache writes: $36.12 (23%)"><b>Cache writes</b><i>$36.12</i></span></li><li class="part" style="width:2.903%"><span class="f" title="doc-qa, gpt-6.2-sol, Cache reads: $1.22 (1%)"><b>Cache reads</b><i>$1.22</i></span></li><li class="part" style="width:9.189%"><span class="f" title="doc-qa, gpt-6.2-sol, Reasoning: $3.87 (3%)"><b>Reasoning</b><i>$3.87</i></span></li><li class="part" style="width:1.374%"><span class="f" title="doc-qa, gpt-6.2-sol, Output: $0.5791 (0%)"><b>Output</b><i>$0.5791</i></span></li></ol></li></ol></li><li class="route" style="width:9.75%"><span class="f" title="account-chat: $15.01 (10%)"><b>account-chat</b><i>$15.01</i></span><ol><li class="model" style="width:100%"><span class="f" title="account-chat, claude-haiku-4-5: $15.01 (10%)"><b>claude-haiku-4-5</b><i>$15.01</i></span><ol><li class="part" style="width:71.547%"><span class="f" title="account-chat, claude-haiku-4-5, Cache writes: $10.74 (7%)"><b>Cache writes</b><i>$10.74</i></span></li><li class="part" style="width:5.977%"><span class="f" title="account-chat, claude-haiku-4-5, Cache reads: $0.8973 (1%)"><b>Cache reads</b><i>$0.8973</i></span></li><li class="part" style="width:22.154%"><span class="f" title="account-chat, claude-haiku-4-5, Output: $3.33 (2%)"><b>Output</b><i>$3.33</i></span></li></ol></li></ol></li><li class="route" style="width:8.985%"><span class="f" title="nightly-digest: $13.84 (9%)"><b>nightly-digest</b><i>$13.84</i></span><ol><li class="model" style="width:100%"><span class="f" title="nightly-digest, claude-sonnet-5-5: $13.84 (9%)"><b>claude-sonnet-5-5</b><i>$13.84</i></span><ol><li class="part" style="width:72.868%"><span class="f" title="nightly-digest, claude-sonnet-5-5, Input: $10.08 (7%)"><b>Input</b><i>$10.08</i></span></li><li class="part" style="width:27.132%"><span class="f" title="nightly-digest, claude-sonnet-5-5, Output: $3.75 (2%)"><b>Output</b><i>$3.75</i></span></li></ol></li></ol></li><li class="route" style="width:4.356%"><span class="f" title="ticket-triage: $6.71 (4%)"><b>ticket-triage</b><i>$6.71</i></span><ol><li class="model" style="width:100%"><span class="f" title="ticket-triage, claude-opus-5-5: $6.71 (4%)"><b>claude-opus-5-5</b><i>$6.71</i></span><ol><li class="part" style="width:89.027%"><span class="f" title="ticket-triage, claude-opus-5-5, Input: $5.97 (4%)"><b>Input</b><i>$5.97</i></span></li><li class="part" style="width:10.973%"><span class="f" title="ticket-triage, claude-opus-5-5, Output: $0.7361 (0%)"><b>Output</b><i>$0.7361</i></span></li></ol></li></ol></li></ol></li></ol></div></figure>
+    </div>
+  </div>
+  <div class="wrap article prose">
+    <p>This one is two weeks of an invented helpdesk product, from our <a href="../sample-report.html">sample report</a>. Point at a frame with a mouse for its exact cost and share.</p>
+
+    <h2>Width is money</h2>
+    <p>The base is everything that was spent. On it stand the routes, which are the features of the product. On each route stand the models it calls, and at the top is what the tokens were: input, cache writes, cache reads, reasoning, output. A frame is as wide as its cost. The costliest routes and models stand on the left, while the token types keep one order, from what went in to what came out. The color only says which row a frame is in.</p>
+    <p>So read from the top. The widest frame there is the largest single thing you pay for, and what lies under it says which model and which feature to open.</p>
+
+    <h2>Five shapes to look for</h2>
+    <dl class="plain">
+      <div><dt>Wide input, hardly any cache reads</dt><dd>The same instructions are paid for in full on every call. Look at how the prompt starts: one line that changes, such as a time or a request ID, is enough to stop reuse. Then check that prompts are long enough for your model to cache at all.</dd></div>
+      <div><dt>Cache writes much wider than cache reads</dt><dd>Prompts are stored for reuse, at extra cost on most models, and then not reused. In the graph above that is the document route, <strong class="nowrap">doc-qa</strong>: $36.12 of writes for $1.22 of reads. Cache only what is sent again, for as long as it keeps coming back.</dd></div>
+      <div><dt>Reasoning wider than output</dt><dd>The model thinks for longer than it writes. That can be worth its price. Test a lower level on an eval, and <a href="lower-reasoning-effort.html">do not assume it is cheaper</a>.</dd></div>
+      <div><dt>A whole route that nobody waits for</dt><dd>Nightly jobs, evals and backfills can go through a batch API at half the price. The route's full width is what you would be halving.</dd></div>
+      <div><dt>The dearest model under a simple task</dt><dd>Sorting tickets into five categories rarely needs the model that writes the answers. Try the next model down on an eval before moving the route.</dd></div>
+    </dl>
+
+    <h2>What it leaves out</h2>
+    <p>A flame graph shows neither time nor results. A task that failed is as wide as one that worked, and a sudden spike is spread over the whole period. Read it beside spend per day and <a href="cost-per-completed-task.html">cost per completed task</a>.</p>
+
+    <h2>Make one from your own log</h2>
+    <p>The <a href="../profile.html">profiler on this site</a> draws it from a usage export or a request log, inside your browser. The open-source command line writes the same report, or the plain stacks that flame graph tools such as speedscope and flamegraph.pl read:</p>
+    <pre><code>cost-profiler report requests.jsonl --html -o report.html
+cost-profiler report requests.jsonl --folded -o spend.folded</code></pre>
+    <p class="next">Next: <a href="cost-per-completed-task.html">Cost per completed task: the number to cut</a></p>
+  </div>
+</article>
+  </main>
+  <footer class="site-foot">
+    <div class="wrap">
+      <p>© 2026 Lowburn</p>
+      <nav aria-label="Footer">
+        <a href="../profile.html">Profile a log</a>
+        <a href="../case-study.html">Case study</a>
+        <a href="../sample-report.html">Sample report</a>
+        <a href="../sample-statement.html">Sample statement</a>
+        <a href="../guides/index.html">Guides</a>
+        <a href="https://github.com/khangnguyenthe18/lowburn">Source on GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
